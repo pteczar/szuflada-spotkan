@@ -803,3 +803,9 @@ Banner zajmował miejsce na karcie, więc zamieniony na **pop-up raz na plik** (
 
 Sprawdzone na MOTO: pop-up przy pierwszym wejściu w zakładkę, po „Zamknij” i przełączeniu
 zakładek **nie wraca**, ikonka „i” otwiera go z powrotem i da się zamknąć.
+
+### Wykrzyknik przy notatce (1.4.17 / 125, SHA `e2872c65b6192c7e`)
+
+Ikonka „i” sugerowała informację, a tu jest problem — zamieniona na **„!” w czerwonej ramce**
+(`SzufladaColors.Danger #8C2F1B`, 40 dp, obwódka 2 dp). Opis dla TalkBack:
+„Uwaga: pismo odręczne może być niewidoczne”. Sprawdzone: wykrzyknik kompletny, nieucięty.

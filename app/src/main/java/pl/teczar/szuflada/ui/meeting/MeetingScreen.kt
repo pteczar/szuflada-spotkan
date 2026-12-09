@@ -3,6 +3,9 @@ package pl.teczar.szuflada.ui.meeting
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,6 +82,7 @@ import pl.teczar.szuflada.text.TranscriptHits
 import pl.teczar.szuflada.ui.components.DividerSoft
 import pl.teczar.szuflada.ui.components.EmptyBlock
 import pl.teczar.szuflada.ui.components.MetaText
+import pl.teczar.szuflada.ui.components.focusRing
 import pl.teczar.szuflada.ui.components.PrimaryAction
 import pl.teczar.szuflada.ui.components.QuoteCard
 import pl.teczar.szuflada.ui.components.SecondaryAction
@@ -759,8 +763,24 @@ private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingVi
         ) {
             MetaText(file.displayName ?: "Notatka PDF", Modifier.weight(1f))
             if (hasAnnots) {
-                SecondaryAction("i", { annotsDialog = true })
-                Spacer(Modifier.width(4.dp))
+                // Wykrzyknik, nie „i”: to ostrzeżenie, że pismo odręczne może nie być widoczne.
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .border(2.dp, SzufladaColors.Danger, RoundedCornerShape(8.dp))
+                        .focusRing()
+                        .clickable { annotsDialog = true }
+                        .semantics { contentDescription = "Uwaga: pismo odręczne może być niewidoczne" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "!",
+                        color = SzufladaColors.Danger,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
             }
             SecondaryAction("−", { zoom = (zoom - 0.5f).coerceAtLeast(1f) })
             Spacer(Modifier.width(4.dp))
