@@ -27,6 +27,15 @@ import pl.teczar.szuflada.data.MeetingFileEntity
 import pl.teczar.szuflada.data.NameMode
 import pl.teczar.szuflada.data.Settings
 import pl.teczar.szuflada.data.SzufladaDatabase
+import pl.teczar.szuflada.data.TxtAssignOutcome
+import pl.teczar.szuflada.data.TxtAssignProblem
+import pl.teczar.szuflada.data.TxtAssignRules
+import pl.teczar.szuflada.data.TxtAssignment
+import pl.teczar.szuflada.data.TxtCandidate
+import pl.teczar.szuflada.data.TxtFileInfo
+import pl.teczar.szuflada.data.TxtNameMode
+import pl.teczar.szuflada.data.TxtNameResult
+import pl.teczar.szuflada.data.TxtPrepareResult
 import pl.teczar.szuflada.text.NameBuilder
 import java.io.File
 import java.io.InputStream
@@ -856,6 +865,306 @@ class DriveRepository(
         if (opId.isNotBlank()) queue.processDue()
         enqueuePlaybackSync(meetingId)
         true
+    }
+
+    // ------------------------------------------------------------- przypisanie TXT (A10)
+
+    /** Sprawdzenie pliku TXT przed wyborem spotkania: typ, kosz i prawo edycji. */
+    suspend fun inspectTxt(candidate: TxtCandidate.Drive): TxtPrepareResult = withContext(Dispatchers.IO) {
+        val remote = try {
+            client.getFile(candidate.fileId, DriveClient.FILE_FIELDS)
+        } catch (_: DriveException.NotFound) {
+            return@withContext TxtPrepareResult.Failed(TxtAssignProblem.GONE)
+        } catch (e: DriveException) {
+            return@withContext TxtPrepareResult.Failed(txtProblem(e), e.message)
+        }
+        when {
+            remote.trashed -> TxtPrepareResult.Failed(TxtAssignProblem.GONE)
+
+            DriveEntryKind.of(remote) != DriveEntryKind.TXT ->
+                TxtPrepareResult.Failed(TxtAssignProblem.NOT_TXT, remote.name)
+
+            // Brak prawa edycji musi być widoczny od razu, a nie po nieudanym przeniesieniu.
+            remote.canEdit == false ->
+                TxtPrepareResult.Failed(TxtAssignProblem.NO_PERMISSION, remote.name)
+
+            else -> TxtPrepareResult.Ready(
+                TxtFileInfo(
+                    displayName = remote.name.ifBlank { candidate.name },
+                    sizeBytes = remote.sizeBytes ?: candidate.sizeBytes ?: 0L,
+                    onDrive = true,
+                    fileId = remote.id
+                )
+            )
+        }
+    }
+
+    /**
+     * A10: przypisanie TXT-a z innego folderu Dysku.
+     *
+     * Plik zachowuje to samo ID, dostaje jednego nowego rodzica (folder dnia spotkania)
+     * i uzgodnioną nazwę. Praca idzie przez `MOVE_FILE`, więc powtórzenie po przerwaniu
+     * jest bezpieczne: kolejka najpierw sprawdza, czy plik już leży w folderze z właściwą
+     * nazwą, i wtedy tylko weryfikuje i zapisuje wpis — bez drugiego rodzica i duplikatu.
+     */
+    suspend fun assignTxtFromDrive(
+        meetingId: String,
+        fileId: String,
+        mode: TxtNameMode,
+        customName: String,
+        replaceConfirmed: Boolean
+    ): TxtAssignOutcome = withContext(Dispatchers.IO) {
+        val meeting = db.meetingDao().byId(meetingId)
+            ?: return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NO_MEETING)
+        val remote = try {
+            client.getFile(fileId, DriveClient.FILE_FIELDS)
+        } catch (_: DriveException.NotFound) {
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.GONE)
+        } catch (e: DriveException) {
+            return@withContext TxtAssignOutcome.Failed(txtProblem(e), e.message)
+        }
+        if (remote.trashed) return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.GONE)
+        if (DriveEntryKind.of(remote) != DriveEntryKind.TXT) {
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NOT_TXT, remote.name)
+        }
+        if (remote.canEdit == false) {
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NO_PERMISSION, remote.name)
+        }
+
+        val existing = db.fileDao().one(meetingId, FileRole.TXT.name)
+        if (existing?.driveFileId != null && existing.driveFileId != fileId && !replaceConfirmed) {
+            return@withContext TxtAssignOutcome.NeedsReplace(existing.displayName)
+        }
+        // Jeden TXT ma najwyżej jedno aktywne przypisanie — także między spotkaniami.
+        TxtAssignRules.assignmentElsewhere(fileId, meetingId, txtAssignments(fileId))?.let { other ->
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.ALREADY_ASSIGNED, other.title)
+        }
+
+        val rootId = meeting.rootFolderId ?: settings.rootFolderId
+            ?: return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NO_LIBRARY)
+        val targetFolder = try {
+            scanner.ensureDayFolder(rootId, meeting.localStartDate, meeting.dayFolderId)
+        } catch (e: DriveException.Forbidden) {
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NO_FOLDER_PERMISSION, e.message)
+        } catch (e: DriveException) {
+            return@withContext TxtAssignOutcome.Failed(txtProblem(e), e.message)
+        }
+        if (meeting.dayFolderId != targetFolder) {
+            db.meetingDao().upsert(meeting.copy(dayFolderId = targetFolder))
+        }
+
+        val desired = when (
+            val resolved = TxtAssignRules.resolveName(
+                mode,
+                TxtAssignRules.targetFor(meeting),
+                remote.name,
+                customName
+            )
+        ) {
+            is TxtNameResult.Ok -> resolved.fileName
+            else -> return@withContext TxtAssignOutcome.Failed(
+                TxtAssignProblem.NAME_INVALID,
+                TxtAssignRules.nameMessage(resolved)
+            )
+        }
+        collisionName(targetFolder, desired, fileId)?.let { taken ->
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NAME_IN_USE, taken)
+        }
+
+        // Zaległe przeniesienie przechwyciłoby nowe zlecenie: `enqueue` deduplikuje po typie
+        // i nie podmienia opisu dla MOVE_FILE. Usuwamy zlecenia, nie pliki.
+        pendingRoleOperations(meetingId, OperationType.MOVE_FILE, FileRole.TXT.name)
+            .forEach { db.operationDao().delete(it.operationId) }
+
+        val operationId = try {
+            queue.enqueueMove(
+                meetingId = meetingId,
+                role = FileRole.TXT.name,
+                driveFileId = fileId,
+                targetFolderId = targetFolder,
+                newName = desired,
+                nameMode = mode.name
+            )
+        } catch (t: Throwable) {
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.QUEUE_FAILED, t.message)
+        }
+        queue.processDue()
+        finishTxtOperation(meetingId, operationId, desired, expectedFileId = fileId)
+    }
+
+    /**
+     * A10: TXT udostępniony z innej aplikacji. Taki plik nie ma ID na Dysku, więc trafia
+     * do folderu dnia jako nowy obiekt — ekran mówi o tym wprost przed potwierdzeniem.
+     */
+    suspend fun uploadSharedTxt(
+        meetingId: String,
+        localFile: File,
+        mode: TxtNameMode,
+        customName: String,
+        replaceConfirmed: Boolean
+    ): TxtAssignOutcome = withContext(Dispatchers.IO) {
+        val meeting = db.meetingDao().byId(meetingId)
+            ?: return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NO_MEETING)
+        if (!localFile.isFile || localFile.length() == 0L) {
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.COPY_FAILED)
+        }
+        val existing = db.fileDao().one(meetingId, FileRole.TXT.name)
+        val replacing = existing?.driveFileId != null
+        if (replacing && !replaceConfirmed) {
+            return@withContext TxtAssignOutcome.NeedsReplace(existing?.displayName)
+        }
+        val rootId = meeting.rootFolderId ?: settings.rootFolderId
+            ?: return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NO_LIBRARY)
+        val targetFolder = try {
+            scanner.ensureDayFolder(rootId, meeting.localStartDate, meeting.dayFolderId)
+        } catch (e: DriveException.Forbidden) {
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NO_FOLDER_PERMISSION, e.message)
+        } catch (e: DriveException) {
+            return@withContext TxtAssignOutcome.Failed(txtProblem(e), e.message)
+        }
+        if (meeting.dayFolderId != targetFolder) {
+            db.meetingDao().upsert(meeting.copy(dayFolderId = targetFolder))
+        }
+        val desired = when (
+            val resolved = TxtAssignRules.resolveName(
+                mode,
+                TxtAssignRules.targetFor(meeting),
+                localFile.name,
+                customName
+            )
+        ) {
+            is TxtNameResult.Ok -> resolved.fileName
+            else -> return@withContext TxtAssignOutcome.Failed(
+                TxtAssignProblem.NAME_INVALID,
+                TxtAssignRules.nameMessage(resolved)
+            )
+        }
+        collisionName(targetFolder, desired, exceptId = null)?.let { taken ->
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NAME_IN_USE, taken)
+        }
+        pendingRoleOperations(meetingId, OperationType.UPLOAD_TXT, FileRole.TXT.name)
+            .forEach { db.operationDao().delete(it.operationId) }
+
+        val operationId = try {
+            queue.enqueueTxtUpload(
+                meetingId = meetingId,
+                localPath = localFile.absolutePath,
+                displayName = desired,
+                nameMode = mode.name,
+                newFileId = true
+            )
+        } catch (t: Throwable) {
+            return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.QUEUE_FAILED, t.message)
+        }
+        queue.processDue()
+        val outcome = finishTxtOperation(meetingId, operationId, desired, expectedFileId = null)
+        if (outcome is TxtAssignOutcome.Done) releaseSharedTxt(meetingId, localFile)
+        outcome
+    }
+
+    /** Stan operacji po wykonaniu: sukces tylko po potwierdzonym wpisie, nie po samym zleceniu. */
+    private suspend fun finishTxtOperation(
+        meetingId: String,
+        operationId: String,
+        desiredName: String,
+        expectedFileId: String?
+    ): TxtAssignOutcome {
+        val operation = db.operationDao().byId(operationId)
+            ?: return TxtAssignOutcome.Queued(
+                "Zlecenie przeniesienia zniknęło z kolejki. Sprawdź plik na Dysku."
+            )
+        return when (operation.stage) {
+            OperationStage.DONE -> {
+                val row = db.fileDao().one(meetingId, FileRole.TXT.name)
+                if (row?.driveFileId == null || (expectedFileId != null && row.driveFileId != expectedFileId)) {
+                    TxtAssignOutcome.Failed(
+                        TxtAssignProblem.MOVE_FAILED,
+                        "Brak potwierdzonego wpisu pliku po operacji na Dysku."
+                    )
+                } else {
+                    RecLog.event(
+                        "txt.assign.done id=" + meetingId.take(8) +
+                            " fid=" + row.driveFileId.take(8) +
+                            " name=" + desiredName
+                    )
+                    TxtAssignOutcome.Done(desiredName)
+                }
+            }
+
+            OperationStage.FAILED -> TxtAssignOutcome.Failed(
+                if (operation.type == OperationType.UPLOAD_TXT) {
+                    TxtAssignProblem.UPLOAD_FAILED
+                } else {
+                    TxtAssignProblem.MOVE_FAILED
+                },
+                operation.lastError
+            )
+
+            else -> TxtAssignOutcome.Queued(
+                "Zlecenie czeka w kolejce (na przykład brak sieci). Plik zmieni się dopiero " +
+                    "po wykonaniu operacji — zajrzyj tu ponownie po połączeniu."
+            )
+        }
+    }
+
+    private suspend fun txtAssignments(fileId: String): List<TxtAssignment> =
+        db.fileDao().byDriveId(fileId).mapNotNull { row ->
+            if (row.role != FileRole.TXT.name || row.absent) return@mapNotNull null
+            val meeting = db.meetingDao().byId(row.meetingId) ?: return@mapNotNull null
+            TxtAssignment(
+                meetingId = row.meetingId,
+                title = NameBuilder.displayTitle(meeting.topic, meeting.baseName),
+                fileId = fileId
+            )
+        }
+
+    private suspend fun pendingRoleOperations(
+        meetingId: String,
+        type: String,
+        role: String
+    ): List<pl.teczar.szuflada.data.OperationEntity> = db.operationDao().pending().filter {
+        it.meetingId == meetingId && it.type == type &&
+            runCatching { JSONObject(it.payloadJson).optString("role") }.getOrDefault("") == role
+    }
+
+    /** Nazwa pliku, który już zajmuje to miejsce w folderze docelowym. */
+    private suspend fun collisionName(folderId: String, name: String, exceptId: String?): String? {
+        val files = try {
+            client.listFiles(
+                DriveQuery.build(
+                    DriveQuery.inParents(folderId),
+                    DriveQuery.notTrashed(),
+                    DriveQuery.nameEquals(name)
+                ),
+                pageSize = 5,
+                fields = "files(id,name)"
+            ).files
+        } catch (_: DriveException) {
+            // Kolizję i tak sprawdzi kolejka przed przeniesieniem — tu tylko podpowiedź.
+            return null
+        }
+        return files.firstOrNull { it.id != exceptId }?.name
+    }
+
+    private fun txtProblem(e: DriveException): TxtAssignProblem = when (e) {
+        is DriveException.Forbidden -> TxtAssignProblem.NO_PERMISSION
+        is DriveException.Auth -> TxtAssignProblem.AUTH
+        is DriveException.NotFound -> TxtAssignProblem.GONE
+        is DriveException.Conflict -> TxtAssignProblem.NAME_IN_USE
+        is DriveException.Transient -> TxtAssignProblem.MOVE_FAILED
+        is DriveException.Other -> TxtAssignProblem.MOVE_FAILED
+    }
+
+    private suspend fun releaseSharedTxt(meetingId: String, localFile: File) {
+        val row = db.fileDao().one(meetingId, FileRole.TXT.name) ?: return
+        if (row.localPath != localFile.absolutePath) return
+        // Usuwamy wyłącznie kopię roboczą z katalogu `txt` — nigdy pliku użytkownika.
+        val insideTxt = runCatching {
+            localFile.canonicalPath.startsWith(File(context.filesDir, "txt").canonicalPath)
+        }.getOrDefault(false)
+        if (!insideTxt) return
+        localFile.delete()
+        db.fileDao().upsert(row.copy(localPath = null))
     }
 
     private fun customName(raw: String, role: String): String {

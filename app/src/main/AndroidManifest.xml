@@ -47,6 +47,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
+            <!-- A10: transkrypt TXT z innej aplikacji — wejście na ekran przypisania do spotkania. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <!-- Powrót z zgody Google (Authorization Code + PKCE, klient Android). -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />

@@ -20,7 +20,7 @@ Testy jednostkowe: 162/162 (w tym `TopicMergeRuleTest` 17, `PdfShareRulesTest` 1
 | A07 | **zaliczony (rdzeń)** | Odsłuch z Dysku i wznawianie pozycji. Po przebudowie scalania (1.3.87): przesunięcie na BOOX → `state.push Published`, Motorola po otwarciu pokazuje ten sam czas **00:33** i temat `KonfB`. |
 | A08 | częściowo | Skrypt desktopowy uruchomiony realnie: M4A 18 s → TXT, 4 segmenty, format `[HH:MM:SS.mmm]`, UTF-8 bez BOM, nazwa z polskimi znakami i pauzą, atomowy zapis. Fallback CPU int8 zadziałał (brak CUDA). **Jakość `small` za słaba dla polskiego** — do decyzji `medium`. Nie sprawdzono: nagranie z urządzenia (audio w pamięci wewnętrznej, adb nie odczyta) i dołączenie pary na drugim urządzeniu. |
 | A09 | niewykonany | Autołączenie TXT/PDF poza biblioteką. |
-| A10 | niewykonany | Przenoszenie TXT i tryby nazw. |
+| A10 | częściowo (kod gotowy) | Przypisanie TXT z innego folderu Dysku i z „Udostępnij”: ekran „Przypisz transkrypt”, trzy tryby nazwy (**Taka jak nagranie**, **Własna nazwa**, **Zachowaj obecną**), plik zachowuje ID i dostaje jednego nowego rodzica. 22 testy `TxtAssignRulesTest`. Brak przebiegu na urządzeniu — instrukcja niżej. |
 | A11 | **zaliczony (rdzeń)** | Udostępnienie PDF z BOOX Notes → ekran „Przypisz notatkę PDF” → wybór `DlugieTest` → przypisanie. Dowody: `pdf.attach id=ac894604 name=Notebook-1.pdf replace=false`, `queue.run due=1 types=UPLOAD_PDF`, `refresh.mid … files=Notebook-1.pdf=1Sshd1ea/ac894604/PDF`, `link.mid skip=ac894604 role=PDF existing=1Sshd1ea` (powiązanie po `mid`), baner „Notatka PDF przypisana do spotkania „DlugieTest””. Na Dysku `Notebook-1.pdf` w folderze `2026-12-09`; zakładka **Notatka PDF** renderuje strony z zoomem − / +. Przy okazji: pytanie „Temat z notatki PDF” (Propozycja: Notebook-1) — „Pomiń” zostawia `DlugieTest`. **Nieprzetestowane:** zamiana istniejącej notatki („Zamień notatkę”) i anulowanie w połowie. |
 | A12 | **zaliczony** | Realny transkrypt 61 min, BOOX: akapit **855 znaków, 4 zdania** nad „Wybranymi fragmentami”, kolejność zgodna z nagraniem, bez powtórzeń. Poprawka po pierwszym przebiegu: zdania >320 znaków cięte po przecinkach (kawałki ≥80), limit akapitu 900 znaków z minimum trzech zdań. 12 testów `SummaryParagraphTest`. |
 | A13 | **zaliczony** | Tryb **Treść** + „Objective” → 14 trafień; po dotknięciu karta otwiera Transkrypt, przewija do trafienia, fragment na `#DCE3CB` (kontrast 12,5:1, ramka `#77815F` 4,1:1, potwierdzone pikselowo), pasek **„Trafienie 1 z 14”**, strzałki 1→2→3, „Wyczyść filtr” chowa pasek. 13 testów `TranscriptHitsTest`. |
@@ -217,3 +217,41 @@ Pozycja odsłuchu to nie treść — **wygrywa nowszy zapis** (`updatedAtMs`), b
 ### Watcher — poprawka odporności
 
 Przebieg padł na `FileNotFoundError` dla pliku, który Drive for Desktop zdążył przemianować w trakcie listowania (`… — Rename.m4a`). `needs_transcript` łapie teraz `FileNotFoundError`/`OSError` i pomija taki plik — zmiana nazwy w trakcie przebiegu nie zatrzymuje kolejki. Watcher wznowiony i pracuje dalej (12 nagrań bez TXT w kolejce).
+
+## A10 — przypisanie TXT (kod gotowy, 2026-12-09)
+
+Zakres: TXT wskazany na Dysku **albo** udostępniony z innej aplikacji trafia na ekran
+**„Przypisz transkrypt”**: karta pliku, trzy tryby nazwy, lista spotkań od najnowszego
+i potwierdzenie (przy istniejącym transkrypcie — pytanie o zamianę).
+
+- **Taka jak nagranie** — nazwa liczona z bieżącego tematu (`DriveNames.baseNameFor`),
+  więc zmiana tematu zmienia też nazwę pliku; `nameMode = INHERIT`.
+- **Własna nazwa** — walidacja: niepusta, bez znaków `\ / : * ? " < > |`, bez końcowej
+  kropki, do 255 bajtów; końcówka `.txt` dopisywana, gdy jej brak.
+- **Zachowaj obecną** — nazwa pliku bez zmian (`nameMode = CURRENT`).
+
+Wykonanie: `MOVE_FILE` (`queue.enqueueMove`) — to samo ID, `addParents` = folder dnia,
+`removeParents` = stare foldery. Powtórzenie po przerwaniu jest bezpieczne: kolejka
+najpierw sprawdza „folder + nazwa już się zgadzają”, więc nie tworzy drugiego rodzica
+ani duplikatu. Plik spoza Dysku (Share) nie ma ID, więc jest wgrywany jako nowy
+(`UPLOAD_TXT`, świeże ID) — ekran mówi to wprost.
+
+Brak uprawnień jest jawny: `capabilities/canEdit = false`, folder tylko do odczytu,
+plik w koszu, brak biblioteki i konkurencyjne przypisanie (ten sam plik u innego
+spotkania) dają kartę błędu po polsku. Sukces pokazuje się **tylko** po `DONE`
+i potwierdzonym wpisie w bazie; stan `PENDING` mówi „zlecenie czeka w kolejce”.
+
+Testy jednostkowe: **22/22** (`TxtAssignRulesTest`), łącznie 184/184.
+
+### Jak sprawdzić na urządzeniu
+
+1. Na Dysku, w folderze **poza** biblioteką, połóż `notatka.txt` z polskim tekstem.
+2. W aplikacji: biblioteka → ikona „Przypisz transkrypt TXT z Dysku” (trzecia w pasku).
+3. Wskaż plik → wybierz spotkanie → **Taka jak nagranie** → „Przypisz do spotkania”.
+   Oczekiwane: baner „Transkrypt „… — <temat>.txt” przypisany do spotkania „…””,
+   a na Dysku ten sam `fileId` z jednym rodzicem (folder dnia) i nową nazwą.
+4. Powtórz dla **Własna nazwa** (np. „Rozmowa o budżecie”) i **Zachowaj obecną**.
+5. Plik tylko do odczytu → karta „Brak uprawnień do pliku” i zdanie „Nic nie zostało zmienione”.
+6. Ten sam TXT wskazany innemu spotkaniu → „Ten plik jest już przypisany”.
+7. Przerwij sieć po potwierdzeniu → komunikat o kolejce (bez „zapisano”); po powrocie sieci
+   plik ma jedną nazwę i jednego rodzica.
