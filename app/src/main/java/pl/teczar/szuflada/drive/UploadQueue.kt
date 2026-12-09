@@ -25,6 +25,7 @@ object OperationType {
     const val UPLOAD_AUDIO = "UPLOAD_AUDIO"
     const val UPLOAD_SUMMARY = "UPLOAD_SUMMARY"
     const val UPLOAD_PDF = "UPLOAD_PDF"
+    const val UPLOAD_TXT = "UPLOAD_TXT"
     const val LINK_TXT = "LINK_TXT"
     const val MOVE_FILE = "MOVE_FILE"
     const val APPLY_TOPIC = "APPLY_TOPIC"
@@ -181,6 +182,34 @@ class UploadQueue(
             sha256 = null
         )
         return enqueue(meetingId, OperationType.UPLOAD_PDF, payload)
+    }
+
+    /**
+     * Wgranie TXT udostępnionego z innej aplikacji (A10). Plik nie ma jeszcze ID na Dysku,
+     * więc trafia do folderu dnia jako nowy obiekt. `newFileId` wymusza świeże ID przy
+     * zamianie transkryptu — bez tego wysyłka nadpisałaby treść poprzedniego TXT-a.
+     */
+    suspend fun enqueueTxtUpload(
+        meetingId: String,
+        localPath: String,
+        displayName: String,
+        nameMode: String,
+        newFileId: Boolean
+    ): String {
+        val meeting = db.meetingDao().byId(meetingId)
+        val payload = uploadPayload(
+            accountId = settings.accountId,
+            meetingId = meetingId,
+            role = FileRole.TXT.name,
+            localPath = localPath,
+            displayName = displayName,
+            mimeType = DriveMime.TXT,
+            parentFolderId = meeting?.dayFolderId,
+            sha256 = null
+        )
+            .put("nameMode", nameMode)
+            .put("newFile", newFileId)
+        return enqueue(meetingId, OperationType.UPLOAD_TXT, payload)
     }
 
     suspend fun enqueueLinkTxt(
@@ -391,6 +420,7 @@ class UploadQueue(
         return when (operation.type) {
             OperationType.UPLOAD_AUDIO,
             OperationType.UPLOAD_SUMMARY,
+            OperationType.UPLOAD_TXT,
             OperationType.UPLOAD_PDF -> upload(operation, payload)
 
             OperationType.LINK_TXT -> linkTxt(operation, payload)
@@ -436,7 +466,12 @@ class UploadQueue(
                 ?: DriveNames.fileName(DriveNames.baseNameFor(meeting), role)
         }
         val mimeType = payload.optString("mimeType").ifBlank { DriveMime.forRole(role) }
-        val fileId = reserveFileId(meetingId, role, dayFolderId, localFile, size, sha, displayName, localPath)
+        val nameMode = payload.optString("nameMode", NameMode.INHERIT.name)
+        val forceNewFile = payload.optBoolean("newFile", false)
+        val fileId = reserveFileId(
+            meetingId, role, dayFolderId, localFile, size, sha, displayName, localPath,
+            nameMode, forceNewFile
+        )
             ?: return Outcome.Failed("Nie udało się zarezerwować identyfikatora pliku na Dysku.")
 
         setStage(operation, OperationStage.UPLOADING)
@@ -474,15 +509,22 @@ class UploadQueue(
         size: Long,
         sha: String,
         displayName: String,
-        localPath: String
+        localPath: String,
+        nameMode: String,
+        forceNewFile: Boolean
     ): String? {
         val existing = db.fileDao().one(meetingId, role)
         val now = System.currentTimeMillis()
         if (existing?.driveFileId != null) {
-            if (role == FileRole.SUMMARY.name) db.meetingDao().setSummaryFileId(meetingId, existing.driveFileId)
-            return existing.driveFileId
+            if (!forceNewFile) {
+                if (role == FileRole.SUMMARY.name) db.meetingDao().setSummaryFileId(meetingId, existing.driveFileId)
+                return existing.driveFileId
+            }
+            // Zamiana TXT: powtórzenie TEJ SAMEJ wysyłki wraca do zarezerwowanego ID.
+            // Bez tego przerwana wysyłka tworzyła drugi plik przy każdym ponowieniu.
+            if (existing.localPath == localPath) return existing.driveFileId
         }
-        if (role == FileRole.SUMMARY.name) {
+        if (!forceNewFile && role == FileRole.SUMMARY.name) {
             val meeting = db.meetingDao().byId(meetingId)
             val shared = meeting?.summaryFileId
             if (!shared.isNullOrBlank()) {
@@ -510,7 +552,7 @@ class UploadQueue(
                 sizeBytes = size,
                 sha256 = sha,
                 localPath = localPath,
-                nameMode = NameMode.INHERIT.name,
+                nameMode = nameMode,
                 displayName = displayName,
                 linkedAt = now,
                 verifiedAt = null,

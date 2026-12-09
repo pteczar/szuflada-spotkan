@@ -32,8 +32,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.teczar.szuflada.data.PdfShareInbox
 import pl.teczar.szuflada.data.PdfShareProblem
+import pl.teczar.szuflada.data.PdfShareRules
 import pl.teczar.szuflada.data.ServiceLocator
 import pl.teczar.szuflada.data.SharedPdf
+import pl.teczar.szuflada.data.TxtAssignInbox
+import pl.teczar.szuflada.data.TxtAssignRules
+import pl.teczar.szuflada.data.TxtCandidate
 import pl.teczar.szuflada.rec.RecordingRepository
 import pl.teczar.szuflada.ui.library.LibraryScreen
 import pl.teczar.szuflada.ui.library.LibraryViewModel
@@ -43,6 +47,8 @@ import pl.teczar.szuflada.ui.rec.RecordingScreen
 import pl.teczar.szuflada.ui.settings.FolderBrowserScreen
 import pl.teczar.szuflada.ui.settings.SettingsScreen
 import pl.teczar.szuflada.ui.settings.SettingsViewModel
+import pl.teczar.szuflada.ui.share.AssignTxtScreen
+import pl.teczar.szuflada.ui.share.AssignTxtViewModel
 import pl.teczar.szuflada.ui.share.SharedPdfScreen
 import pl.teczar.szuflada.ui.share.SharedPdfViewModel
 import pl.teczar.szuflada.ui.theme.SzufladaTheme
@@ -63,6 +69,14 @@ sealed interface Screen {
 
     /** Wybór spotkania dla PDF-a udostępnionego z innej aplikacji. */
     data class AttachPdf(val shareId: String) : Screen
+
+    /** Przypisanie TXT-a: z „Udostępnij” albo z Dysku (A10). */
+    data class AssignTxt(
+        val shareId: String,
+        val meetingId: String? = null,
+        /** `true` tylko dla wejścia z intencji — bez tego stary plik z „Udostępnij” mógłby wrócić. */
+        val fromShare: Boolean = false
+    ) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -100,6 +114,14 @@ class MainActivity : ComponentActivity() {
                         consumeShareIntent()
                         libraryMessage = message
                         screen = Screen.Library
+                    },
+                    onAssignTxtDone = { message ->
+                        consumeShareIntent()
+                        libraryMessage = message
+                        screen = Screen.Library
+                    },
+                    onOpenAssignTxt = {
+                        screen = Screen.AssignTxt(UUID.randomUUID().toString())
                     },
                     onRequestMic = { requestMicAndStart() },
                     onRecordStart = { startRecording() },
@@ -230,26 +252,50 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_VIEW) return
-        // PDF z BOOX Notes albo innej aplikacji: najpierw pytamy, do którego spotkania
+        // PDF z BOOX Notes albo TXT z innej aplikacji: najpierw pytamy, do którego spotkania
         // należy. Plik jest tylko zapamiętany — przypisanie i kopia w magazynie
         // aplikacji dzieją się po wyborze i potwierdzeniu.
         val uri = sharedUri(intent)
         if (uri == null) {
             PdfShareInbox.reject(PdfShareProblem.NO_FILE)
-        } else {
-            val name = queryDisplayName(uri).orEmpty()
-            val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
-            PdfShareInbox.offer(
-                SharedPdf(
-                    uri = uri,
-                    displayName = name,
-                    mimeType = mime,
-                    declaredSizeBytes = querySize(uri)
-                )
-            )
+            screen = Screen.AttachPdf(UUID.randomUUID().toString())
+            return
         }
-        // Unikalny klucz tworzy świeży ekran wyboru przy każdym udostępnieniu.
-        screen = Screen.AttachPdf(UUID.randomUUID().toString())
+        val name = queryDisplayName(uri).orEmpty()
+        val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+        when {
+            PdfShareRules.isPdf(name, mime) -> {
+                PdfShareInbox.offer(
+                    SharedPdf(
+                        uri = uri,
+                        displayName = name,
+                        mimeType = mime,
+                        declaredSizeBytes = querySize(uri)
+                    )
+                )
+                // Unikalny klucz tworzy świeży ekran wyboru przy każdym udostępnieniu.
+                screen = Screen.AttachPdf(UUID.randomUUID().toString())
+            }
+
+            TxtAssignRules.isTxt(name, mime) -> {
+                TxtAssignInbox.offer(
+                    TxtCandidate.Shared(
+                        uri = uri,
+                        displayName = name,
+                        mimeType = mime,
+                        declaredSizeBytes = querySize(uri)
+                    )
+                )
+                screen = Screen.AssignTxt(UUID.randomUUID().toString(), fromShare = true)
+            }
+
+            else -> {
+                // Nieobsługiwany format nie może udawać przypisania — mówimy wprost.
+                libraryMessage = "Szuflada przyjmuje notatki PDF i transkrypty TXT. " +
+                    "„${name.ifBlank { "Ten plik" }}” ma inny format."
+                consumeShareIntent()
+            }
+        }
     }
 
     /**
@@ -301,6 +347,8 @@ private fun AppRoot(
     onLibraryMessageShown: () -> Unit,
     onNavigate: (Screen) -> Unit,
     onAttachPdfDone: (String) -> Unit,
+    onAssignTxtDone: (String) -> Unit,
+    onOpenAssignTxt: () -> Unit,
     onRequestMic: () -> Unit,
     onRecordStart: () -> Unit,
     onRecordStop: () -> Unit
@@ -328,6 +376,7 @@ private fun AppRoot(
                     )
                 },
                 onOpenSettings = { onNavigate(Screen.Settings) },
+                onAssignTxt = onOpenAssignTxt,
                 onStartRecording = onRequestMic,
                 onStopRecording = onRecordStop,
                 onOpenRecording = { onNavigate(Screen.Recording) }
@@ -358,6 +407,20 @@ private fun AppRoot(
                 promptTopic = s.promptTopic,
                 focusOrdinal = s.focusOrdinal,
                 highlightQuery = s.highlightQuery
+            )
+        }
+        is Screen.AssignTxt -> {
+            val vm: AssignTxtViewModel = viewModel(
+                key = "assign-txt-${s.shareId}",
+                factory = appFactory(activity) { AssignTxtViewModel(it, s.meetingId, s.fromShare) }
+            )
+            AssignTxtScreen(
+                vm = vm,
+                onCancel = {
+                    activity.consumeShareIntent()
+                    onNavigate(Screen.Library)
+                },
+                onDone = onAssignTxtDone
             )
         }
         Screen.Settings -> {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Search
@@ -70,6 +71,7 @@ fun LibraryScreen(
     onOpenMeeting: (String, String?) -> Unit,
     onOpenHit: (String, Int, String?) -> Unit,
     onOpenSettings: () -> Unit,
+    onAssignTxt: () -> Unit = {},
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onOpenRecording: () -> Unit,
@@ -106,6 +108,12 @@ fun LibraryScreen(
                 actions = {
                     IconButton(onClick = { vm.syncNow() }) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Odśwież bibliotekę")
+                    }
+                    IconButton(onClick = onAssignTxt) {
+                        Icon(
+                            Icons.Filled.DriveFileMove,
+                            contentDescription = "Przypisz transkrypt TXT z Dysku"
+                        )
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Ustawienia i Dysk Google")
