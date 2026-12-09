@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,6 +48,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,6 +108,9 @@ fun LibraryScreen(
         }
     }
 
+    // D-pad/klawiatura: strzałka w dół z pola szukania wchodzi w listę zamiast stać w polu.
+    val firstRowFocus = remember { FocusRequester() }
+
     Scaffold(
         containerColor = SzufladaColors.Surface,
         floatingActionButton = {
@@ -134,7 +146,8 @@ fun LibraryScreen(
                 onQuery = vm::setQuery,
                 onMode = vm::setMode,
                 onOpenDate = { showDate = true },
-                onClear = vm::clearFilters
+                onClear = vm::clearFilters,
+                downFocus = firstRowFocus
             )
             val info by vm.message.collectAsStateWithLifecycle()
             info?.let { text ->
@@ -165,11 +178,12 @@ fun LibraryScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)
             ) {
-                items(state.rows, key = { it.meeting.id }) { row ->
+                itemsIndexed(state.rows, key = { _, row -> row.meeting.id }) { index, row ->
                     MeetingRowItem(
                         row = row,
                         onOpen = { onOpenMeeting(row.meeting.id, contentQuery) },
-                        onLongClick = { vm.openActions(row.meeting.id, row.meeting.topic) }
+                        onLongClick = { vm.openActions(row.meeting.id, row.meeting.topic) },
+                        modifier = if (index == 0) Modifier.focusRequester(firstRowFocus) else Modifier
                     )
                     val rowHits = state.hits.filter { it.meetingId == row.meeting.id }.take(2)
                     rowHits.forEach { hit ->
@@ -304,7 +318,8 @@ private fun FilterBar(
     onQuery: (String) -> Unit,
     onMode: (SearchMode) -> Unit,
     onOpenDate: () -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    downFocus: FocusRequester? = null
 ) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -323,7 +338,19 @@ private fun FilterBar(
         OutlinedTextField(
             value = filters.query,
             onValueChange = onQuery,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusProperties { if (downFocus != null) down = downFocus }
+                // Samo `focusProperties` nie wystarcza: pole tekstowe zjada strzałkę w dół
+                // (przesuwa kursor), więc przechwytujemy klawisz zanim do niego dotrze.
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && downFocus != null) {
+                        downFocus.requestFocus()
+                        true
+                    } else {
+                        false
+                    }
+                },
             singleLine = true,
             label = { Text(if (filters.mode == SearchMode.CONTENT) "Szukaj w treści transkryptów" else "Szukaj po temacie") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
@@ -347,9 +374,14 @@ private fun FilterBar(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MeetingRowItem(row: MeetingRow, onOpen: () -> Unit, onLongClick: () -> Unit) {
+private fun MeetingRowItem(
+    row: MeetingRow,
+    onOpen: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .focusRing()
             .combinedClickable(onClick = onOpen, onLongClick = onLongClick)

@@ -833,3 +833,14 @@ Użytkownik potwierdził uchem: TalkBack mówi polskie słowa, ale wtrąca **„
 To **język interfejsu TalkBacka** (ustawiony na angielski), a nie brak polskich etykiet w Szufladzie.
 Do aplikacji nic nie trzeba dopisywać; chcąc polski głos — zmiana języka TalkBacka w ustawieniach
 telefonu (Ustawienia → Dostępność → TalkBack → Język).
+
+### A15 — D-pad wchodzi w listę (1.4.20 / 128, SHA `36a16fbdebc89b81`)
+
+Samo `focusProperties { down = … }` nie działało: pole tekstowe **zjada strzałkę w dół**
+(przesuwa kursor). Trzeba przechwycić klawisz wcześniej — `onPreviewKeyEvent` na polu szukania
+przekazuje fokus do pierwszego wiersza (`FocusRequester`).
+
+Wynik na MOTO (`input keyevent KEYCODE_DPAD_DOWN`):
+
+- fokus w polu `EditText [40,435][1040,595]` → po jednym DOWN: `[45,783][1035,1040]` (pierwszy wiersz),
+- kolejny DOWN: `[45,1043][1035,1300]` (drugi wiersz), czarna ramka fokusu widoczna.
