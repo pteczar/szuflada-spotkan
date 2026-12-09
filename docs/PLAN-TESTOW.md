@@ -751,3 +751,26 @@ plik wygenerowany późno, wskazanie starszego spotkania.
   czyli fokus istnieje, ale **nie widać go na ekranie**. Dodana obwódka fokusu (`Modifier.focusRing`,
   2 dp w atramencie) na wierszach i banerze nagrywania — zadziała, gdy fokus tam trafi.
   **Do zrobienia:** porządna nawigacja D-pad/TAB po liście i pasku zakładek; test z fizyczną klawiaturą.
+
+### A11 — zamiana notatki PDF ZALICZONA (1.4.14 / 122, SHA `2e034a0983e6e1ee`)
+
+Gest użytkownika: udostępnij `Akamai.pdf` do Szuflady, przypisz do `DlugieTest`, potwierdź zamianę.
+
+```
+pdf.replace id=ac894604 old=1Sshd1ea
+pdf.attach id=ac894604 name=Akamai.pdf replace=true
+queue.run due=4 … UPLOAD_PDF
+refresh.mid base=… — Akamai.pdf=18B0mwiI/ac894604/PDF
+```
+Na Dysku: `Akamai.pdf` w `2026-12-09`, `Notebook-1.pdf` zniknął (kosz). Karta pokazała pytanie
+o temat z **nowej** nazwy („Teraz: DlugieTest, Propozycja: Akamai”) — „Pomiń” zostawił temat.
+
+### Adnotacje PDF — podgląd był biały, i to nie nasz błąd
+
+`Akamai.pdf` renderował się na obu urządzeniach jako sama siatka kropek. Okazało się, że strona ma
+**248 adnotacji `Stamp`** (tak BOOX Notes zapisuje pismo odręczne), a Android `PdfRenderer`
+**nie rysuje adnotacji** — PyMuPDF na desktopie pokazuje pismo, Android nie.
+
+Dodane: `data/PdfAnnots.kt` (skanowanie pliku porcjami po 1 MB z zakładką na granicy), baner na
+karcie „Ta notatka ma odręczne pismo zapisane jako adnotacje PDF… otwórz plik w czytniku”, log
+`pdf.annots`. Testy `PdfAnnotsTest` (4) — razem **188/188**.

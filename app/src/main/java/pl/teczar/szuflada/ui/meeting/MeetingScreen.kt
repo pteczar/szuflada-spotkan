@@ -708,6 +708,11 @@ private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingVi
     var localFile by remember(file?.driveFileId, file?.localPath) { mutableStateOf(file?.localPath) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Android `PdfRenderer` nie rysuje adnotacji. Notatki z BOOX Notes trzymają pismo odręczne
+    // jako setki adnotacji „Stamp”, więc podgląd pokazywał samo tło z kropek i wyglądał na pusty.
+    // Wykrywamy to i mówimy wprost, zamiast udawać, że notatka jest biała.
+    var hasAnnots by remember { mutableStateOf(false) }
+    var annotsChecked by remember(file?.driveFileId) { mutableStateOf(false) }
 
     if (file == null) {
         Column(Modifier.padding(16.dp)) {
@@ -729,6 +734,15 @@ private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingVi
                 .onFailure { error = it.message }
             loading = false
         }
+        val path = localFile
+        if (!annotsChecked && path != null) {
+            hasAnnots = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    pl.teczar.szuflada.data.PdfAnnots.hasAnnotations(java.io.File(path))
+                }
+            }.getOrDefault(false)
+            annotsChecked = true
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -740,6 +754,16 @@ private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingVi
             SecondaryAction("−", { zoom = (zoom - 0.5f).coerceAtLeast(1f) })
             Spacer(Modifier.width(4.dp))
             SecondaryAction("+", { zoom = (zoom + 0.5f).coerceAtMost(3f) })
+        }
+        if (hasAnnots && !loading && localFile != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text(
+                    "Ta notatka ma odręczne pismo zapisane jako adnotacje PDF. " +
+                        "Podgląd w aplikacji rysuje tylko tło — otwórz plik w czytniku PDF, żeby je zobaczyć.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SzufladaColors.InkMuted
+                )
+            }
         }
         when {
             loading -> MetaText("Pobieranie PDF z Dysku…", Modifier.padding(16.dp))
@@ -779,6 +803,7 @@ private const val MAX_PAGE_PIXELS = 8_000_000.0
 
 @Composable
 private fun PdfPage(file: File, index: Int, zoom: Float) {
+    val renderError = remember(file, index, zoom) { mutableStateOf<String?>(null) }
     val bitmap by produceState<Bitmap?>(null, file, index, zoom) {
         value = runCatching {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
@@ -797,9 +822,20 @@ private fun PdfPage(file: File, index: Int, zoom: Float) {
                     }
                 }
             }
+        }.onFailure { e ->
+            // Bez tego pusty podgląd nie mówił nic: bitmapa była nullem, a użytkownik widział
+            // tylko tło. Teraz widać powód na karcie i w logu diagnostycznym.
+            renderError.value = e.message ?: e::class.java.simpleName
+            pl.teczar.szuflada.rec.RecLog.event(
+                "pdf.render.fail page=$index file=${file.name} " +
+                    "err=${e::class.java.simpleName}:${e.message ?: "-"}"
+            )
         }.getOrNull()
     }
     val bmp = bitmap
+    if (bmp == null && renderError.value != null) {
+        MetaText("Nie udało się narysować strony ${index + 1}: ${renderError.value}")
+    }
     if (bmp != null) {
         Image(
             bitmap = bmp.asImageBitmap(),
