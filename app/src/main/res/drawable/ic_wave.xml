@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fala dźwięku: grubsze słupki, czytelna także w ciemnym motywie i na e-inku. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF1C201D"
+        android:pathData="M2 9h3v6H2zM7 6h3v12H7zM12 3h3v18h-3zM17 6h3v12h-3z" />
+</vector>

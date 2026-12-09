@@ -31,7 +31,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             connected = drive.hasToken,
             email = settings.accountEmail,
             folderName = settings.rootFolderName,
-            notesExportName = settings.notesExportFolderId
+            notesExportName = settings.notesExportFolderName ?: settings.notesExportFolderId
         )
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -49,7 +49,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                     needsReconnect = auth is AuthState.NeedsReconnect,
                     reason = (auth as? AuthState.NeedsReconnect)?.reason,
                     folderName = settings.rootFolderName,
-                    notesExportName = settings.notesExportFolderId
+                    notesExportName = settings.notesExportFolderName ?: settings.notesExportFolderId
                 )
             }
         }
@@ -59,7 +59,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         _state.value = _state.value.copy(
             folderName = settings.rootFolderName,
-            notesExportName = settings.notesExportFolderId,
+            notesExportName = settings.notesExportFolderName ?: settings.notesExportFolderId,
             connected = drive.hasToken,
             email = settings.accountEmail
         )

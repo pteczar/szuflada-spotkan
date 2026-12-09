@@ -414,73 +414,86 @@ private fun MeetingRowItem(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    Row(
         modifier
             .fillMaxWidth()
             .focusRing()
             .combinedClickable(onClick = onOpen, onLongClick = onLongClick)
-            .padding(vertical = 12.dp)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                row.title,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text("›", style = MaterialTheme.typography.titleLarge, color = SzufladaColors.InkMuted)
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Fala dźwięku w kolorze atramentu: wiersz czyta się jak nagranie mowy, a nie jak
+        // akapit tekstu. Ikona stoi w osobnej kolumnie, więc tytuł, data i chipy mają
+        // wspólną lewą krawędź (wcześniej ikona wcinała tylko tytuł).
+        Icon(
+            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_wave),
+            contentDescription = null,
+            // 1 dp od góry: ikona siedzi w osi pierwszej linii tytułu, nie pod nią.
+            modifier = Modifier.padding(top = 1.dp).size(22.dp),
+            tint = SzufladaColors.Ink
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    row.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text("›", style = MaterialTheme.typography.titleLarge, color = SzufladaColors.InkMuted)
+            }
+            Spacer(Modifier.height(4.dp))
             Text(
                 "${formatDate(row.meeting.localStartDate)} · ${formatClock(row.meeting.startUtcMs, row.meeting.zoneId)}–${formatClock(row.meeting.endUtcMs, row.meeting.zoneId)} · ${formatDuration(row.meeting.durationMs)}",
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                 color = SzufladaColors.InkMuted
             )
-        }
-        Spacer(Modifier.height(8.dp))
-        // FlowRow, nie Row: przy czcionce 1.3x trzy chipy nie mieściły się w jednej linii
-        // i wychodziły za prawą krawędź.
-        androidx.compose.foundation.layout.FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (row.interrupted) StatusChip("Nagranie przerwane", ChipTone.WARN)
-            when (row.audioState) {
-                pl.teczar.szuflada.data.AudioState.LOCAL_ONLY ->
-                    StatusChip("Na tym urządzeniu · oczekuje na wysłanie", ChipTone.WARN)
-                pl.teczar.szuflada.data.AudioState.UPLOADING ->
-                    StatusChip("Wysyłanie / sprawdzanie pliku", ChipTone.NEUTRAL)
-                pl.teczar.szuflada.data.AudioState.ON_DRIVE ->
+            Spacer(Modifier.height(8.dp))
+            // FlowRow, nie Row: przy czcionce 1.3x trzy chipy nie mieściły się w jednej linii
+            // i wychodziły za prawą krawędź.
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (row.interrupted) StatusChip("Nagranie przerwane", ChipTone.WARN)
+                when (row.audioState) {
+                    pl.teczar.szuflada.data.AudioState.LOCAL_ONLY ->
+                        StatusChip("Na tym urządzeniu · oczekuje na wysłanie", ChipTone.WARN)
+                    pl.teczar.szuflada.data.AudioState.UPLOADING ->
+                        StatusChip("Wysyłanie / sprawdzanie pliku", ChipTone.NEUTRAL)
+                    pl.teczar.szuflada.data.AudioState.ON_DRIVE ->
+                        StatusChip(
+                            "Na Dysku",
+                            ChipTone.OK,
+                            icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_cloud)
+                        )
+                    pl.teczar.szuflada.data.AudioState.PINNED ->
+                        StatusChip(
+                            "Pobrano offline",
+                            ChipTone.OK,
+                            icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_download)
+                        )
+                    pl.teczar.szuflada.data.AudioState.MISSING_ON_DRIVE ->
+                        StatusChip("Nagranie usunięte z Dysku", ChipTone.WARN)
+                    pl.teczar.szuflada.data.AudioState.UNKNOWN -> Unit
+                }
+                if (row.hasTxt) StatusChip("Transkrypt") else StatusChip("Brak TXT")
+                if (row.hasPdf) StatusChip("PDF")
+                if (row.resumeMs > 2_000) {
                     StatusChip(
-                        "Na Dysku",
-                        ChipTone.OK,
-                        icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_cloud)
+                        "Wznów od ${formatDuration(row.resumeMs)}",
+                        icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(
+                            androidx.compose.material.icons.Icons.Filled.PlayArrow
+                        )
                     )
-                pl.teczar.szuflada.data.AudioState.PINNED ->
-                    StatusChip(
-                        "Pobrano offline",
-                        ChipTone.OK,
-                        icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_download)
-                    )
-                pl.teczar.szuflada.data.AudioState.MISSING_ON_DRIVE ->
-                    StatusChip("Nagranie usunięte z Dysku", ChipTone.WARN)
-                pl.teczar.szuflada.data.AudioState.UNKNOWN -> Unit
-            }
-            if (row.hasTxt) StatusChip("Transkrypt") else StatusChip("Brak TXT")
-            if (row.hasPdf) StatusChip("PDF")
-            if (row.resumeMs > 2_000) {
-                StatusChip(
-                    "Wznów od ${formatDuration(row.resumeMs)}",
-                    icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(
-                        androidx.compose.material.icons.Icons.Filled.PlayArrow
-                    )
-                )
+                }
             }
         }
     }
 }
+
 
 @Composable
 private fun DateRangeDialog(

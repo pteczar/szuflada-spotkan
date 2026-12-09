@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,7 +58,12 @@ import pl.teczar.szuflada.ui.theme.SzufladaColors
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FolderBrowserScreen(onBack: () -> Unit, onDone: () -> Unit) {
+fun FolderBrowserScreen(
+    onBack: () -> Unit,
+    onDone: () -> Unit,
+    /** `true` — wybór folderu eksportu notatek; `false` — folder biblioteki. */
+    forNotes: Boolean = false
+) {
     val drive = ServiceLocator.drive
     val settings = ServiceLocator.settings
     val scope = rememberCoroutineScope()
@@ -112,7 +119,7 @@ fun FolderBrowserScreen(onBack: () -> Unit, onDone: () -> Unit) {
         containerColor = SzufladaColors.Surface,
         topBar = {
             TopAppBar(
-                title = { Text("Folder biblioteki") },
+                title = { Text(if (forNotes) "Folder notatek" else "Folder biblioteki") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Wróć")
@@ -129,17 +136,35 @@ fun FolderBrowserScreen(onBack: () -> Unit, onDone: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 stack.forEachIndexed { index, crumb ->
-                    if (index > 0) Text(" › ", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = crumb.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (index == stack.lastIndex) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable(enabled = index != stack.lastIndex) {
-                            stack = stack.take(index + 1)
-                            load(crumb.id)
-                        }.padding(horizontal = 4.dp, vertical = 6.dp)
-                    )
+                    if (index > 0) {
+                        // „›” pokazuje kierunek zejścia: rodzic → dziecko.
+                        Text(" › ", style = MaterialTheme.typography.bodyMedium, color = SzufladaColors.InkMuted)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clickable(enabled = index != stack.lastIndex) {
+                                stack = stack.take(index + 1)
+                                load(crumb.id)
+                            }
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(
+                                if (index == 0) pl.teczar.szuflada.R.drawable.ic_cloud
+                                else pl.teczar.szuflada.R.drawable.ic_folder
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (index == stack.lastIndex) SzufladaColors.Ink else SzufladaColors.InkMuted
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = crumb.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (index == stack.lastIndex) SzufladaColors.Ink else SzufladaColors.InkMuted
+                        )
+                    }
                 }
             }
             HorizontalDivider()
@@ -150,13 +175,40 @@ fun FolderBrowserScreen(onBack: () -> Unit, onDone: () -> Unit) {
                     Text(error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 12.dp))
                     OutlinedButton(onClick = { load(current.id) }) { Text("Ponów") }
                 }
-                folders.isEmpty() -> Text("Brak podfolderów", modifier = Modifier.padding(vertical = 24.dp))
+                folders.isEmpty() -> Row(
+                    Modifier.padding(vertical = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_folder),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = SzufladaColors.InkMuted
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Brak podfolderów", color = SzufladaColors.InkMuted)
+                }
                 else -> LazyColumn(Modifier.weight(1f)) {
                     items(folders, key = { it.id }) { folder ->
-                        Column(
-                            Modifier.fillMaxWidth().mergeForA11y().clickable { open(folder) }.padding(vertical = 14.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .mergeForA11y()
+                                .clickable { open(folder) }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(folder.name, style = MaterialTheme.typography.bodyLarge)
+                            // Ikona folderu od razu mówi „tu się wchodzi głębiej”, a chevron
+                            // pokazuje, że wiersz prowadzi do podfolderu.
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_folder),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = SzufladaColors.Ink
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(folder.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Text("›", style = MaterialTheme.typography.titleMedium, color = SzufladaColors.InkMuted)
                         }
                         HorizontalDivider()
                     }
@@ -176,6 +228,14 @@ fun FolderBrowserScreen(onBack: () -> Unit, onDone: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = {
+                        if (forNotes) {
+                            // Folder notatek nie jest biblioteką: zapisujemy tylko wskazanie,
+                            // bez wpisu do tabeli bibliotek i bez sprawdzania „korzenia spotkań”.
+                            settings.notesExportFolderId = current.id
+                            settings.notesExportFolderName = current.name
+                            onDone()
+                            return@Button
+                        }
                         scope.launch {
                             busy = true
                             when (val verdict = drive.libraryVerdict(current.id)) {
@@ -190,12 +250,20 @@ fun FolderBrowserScreen(onBack: () -> Unit, onDone: () -> Unit) {
                         }
                     },
                     enabled = !busy && !isLibraryRoot
-                ) { Text(if (isLibraryRoot) "To jest folder biblioteki" else "Wybierz ten folder") }
+                ) {
+                    Text(
+                        when {
+                            forNotes -> "Wybierz ten folder"
+                            isLibraryRoot -> "To jest folder biblioteki"
+                            else -> "Wybierz ten folder"
+                        }
+                    )
+                }
 
                 OutlinedButton(onClick = { showCreate = true }, enabled = !busy) { Text("Nowy folder") }
             }
 
-            if (isLibraryRoot || unlinked != null) {
+            if (!forNotes && (isLibraryRoot || unlinked != null)) {
                 Spacer(Modifier.height(4.dp))
                 TextButton(
                     onClick = {

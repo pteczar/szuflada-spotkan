@@ -48,6 +48,7 @@ fun SettingsScreen(
     vm: SettingsViewModel,
     onBack: () -> Unit,
     onOpenFolders: () -> Unit = {},
+    onPickNotesFolder: () -> Unit = {},
     themeMode: String = "system",
     onThemeMode: (String) -> Unit = {}
 ) {
@@ -136,7 +137,13 @@ fun SettingsScreen(
             DividerSoft()
             Text("Folder eksportu notatek (opcjonalnie)", style = MaterialTheme.typography.titleMedium)
             MetaText(state.notesExportName ?: "Nie wskazano")
-            SecondaryAction("Wskaż folder notatek", { vm.pickNotesExportFolder(context as Activity) }, enabled = state.connected)
+            SecondaryAction(
+                "Wskaż folder notatek",
+                onPickNotesFolder,
+                enabled = state.connected,
+                // Ikona folderu: w tym miejscu wybiera się konkretny folder, nie „uprawnienie”.
+                icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_folder)
+            )
 
             DividerSoft()
             Text("Uprawnienia", style = MaterialTheme.typography.titleMedium)

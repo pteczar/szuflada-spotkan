@@ -64,7 +64,8 @@ sealed interface Screen {
         val highlightQuery: String? = null
     ) : Screen
     data object Settings : Screen
-    data object FolderBrowser : Screen
+    /** Przeglądarka folderów Dysku; `forNotes` wybiera folder eksportu notatek, nie bibliotekę. */
+    data class FolderBrowser(val forNotes: Boolean = false) : Screen
     data object Recording : Screen
 
     /** Wybór spotkania dla PDF-a udostępnionego z innej aplikacji. */
@@ -478,10 +479,12 @@ private fun AppRoot(
                 themeMode = themeMode,
                 onThemeMode = onThemeMode,
                 onBack = { onNavigate(Screen.Library) },
-                onOpenFolders = { onNavigate(Screen.FolderBrowser) }
+                onOpenFolders = { onNavigate(Screen.FolderBrowser(forNotes = false)) },
+                onPickNotesFolder = { onNavigate(Screen.FolderBrowser(forNotes = true)) }
             )
         }
-        Screen.FolderBrowser -> FolderBrowserScreen(
+        is Screen.FolderBrowser -> FolderBrowserScreen(
+            forNotes = s.forNotes,
             onBack = { onNavigate(Screen.Settings) },
             onDone = { onNavigate(Screen.Settings) }
         )
