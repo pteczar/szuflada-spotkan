@@ -575,3 +575,26 @@ Jest: nowa barwa `BorderDisabled` `#6A6F67`, biel na niej → **5,14:1** (wymaga
 - Pozycja odsłuchu: przesunięcie na BOOX → `state.push result=Published`; Motorola po otwarciu karty
   pokazuje **ten sam czas 00:33** i ten sam temat `KonfB`.
 - Kolejka: `queue.run due=…` bez zaległości rosnących; `state.noop` zamiast zbędnych zapisów.
+
+## Sprawdzenia 2026-12-09 po południu (1.3.87 / 107)
+
+### A13 — wyszukiwanie w treści na realnym transkrypcie
+
+- Tryb **Temat** + „Dlu” → znajduje `DlugieTest` (wcześniejsze „Brak wyników” było moim błędem:
+  pisałem w polu z trybem **Treść**).
+- Tryb **Treść** + „Dziekuje” (bez ogonków — normalizacja działa) → znajduje `DlugieTest`,
+  chip „Transkrypt” na wierszu.
+- **Luka:** dotknięcie wyniku otwiera kartę od góry — brak przewinięcia do fragmentu, brak podświetlenia,
+  brak licznika trafień. To trafiło do realizacji (worktree `wt-hit2`, gałąź `feat/a13-hit`).
+
+### A06 — usuwanie pobranej kopii bez sieci
+
+Pin: „Zachowaj offline” → „Odsłuch z urządzenia”, przycisk „Usuń pobraną kopię”.
+Bez sieci (`Network is unreachable`) dotknięcie „Usuń pobraną kopię” → **odmowa z czytelnym banerem**
+„Nie można potwierdzić, że nagranie jest …” + OK, kopia zostaje. To zachowanie jest poprawne:
+aplikacja nie usuwa jedynej kopii, gdy nie może sprawdzić Dysku.
+
+### Porządki w repo
+
+Repo nie było pod gitem (był tylko `.gitignore`). Zainicjowane, baseline `7a60415` (1.3.87).
+Praca równoległa idzie w worktree: `wt-pdf` (A11), `wt-hit` (A12), `wt-hit2` (A13).
