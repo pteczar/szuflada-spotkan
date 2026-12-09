@@ -22,6 +22,10 @@ object SzufladaColors {
     val BorderDisabled = Color(0xFF6A6F67)
     val BorderStrong = Color(0xFF656A64)
     val Highlight = Color(0xFFEAEDE5)
+    // Tło trafienia w transkrypcie (A13): stonowana oliwka, czytelna na E Ink.
+    // Nie może być jaskrawa — na czytniku żółty i pomarańczowy „świecą".
+    val SearchHit = Color(0xFFDCE3CB)
+    val SearchHitBorder = Color(0xFF77815F)
     val Record = Color(0xFF963D26)
     val OnRecord = Color(0xFFFFFFFF)
     val Danger = Color(0xFF8C2F1B)

@@ -5,6 +5,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +22,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -45,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -56,6 +60,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +72,8 @@ import kotlinx.coroutines.delay
 import pl.teczar.szuflada.data.FileRole
 import pl.teczar.szuflada.data.MeetingFileEntity
 import pl.teczar.szuflada.playback.PlaybackController
+import pl.teczar.szuflada.text.SourceSegment
+import pl.teczar.szuflada.text.TranscriptHits
 import pl.teczar.szuflada.ui.components.DividerSoft
 import pl.teczar.szuflada.ui.components.EmptyBlock
 import pl.teczar.szuflada.ui.components.MetaText
@@ -85,21 +94,26 @@ fun MeetingScreen(
     vm: MeetingViewModel,
     onBack: () -> Unit,
     promptTopic: Boolean = false,
-    focusOrdinal: Int? = null
+    focusOrdinal: Int? = null,
+    /** Fraza z wyszukiwania w treści; `null` = karta bez podświetlenia (A13). */
+    highlightQuery: String? = null
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var tab by remember { mutableStateOf(0) }
-    var pendingOrdinal by remember { mutableStateOf<Int?>(null) }
+    // Fraza żyje na karcie, żeby „Wyczyść filtr" zdejmowało podświetlenie
+    // bez wychodzenia do biblioteki.
+    var activeQuery by remember(state.meeting?.id, highlightQuery) {
+        mutableStateOf(highlightQuery?.takeIf { it.isNotBlank() })
+    }
 
     val meeting = state.meeting
     val audio = state.detail?.file(FileRole.AUDIO)
 
-    LaunchedEffect(focusOrdinal, meeting?.id) {
-        if (focusOrdinal != null) {
-            tab = 1
-            pendingOrdinal = focusOrdinal
-        }
+    LaunchedEffect(highlightQuery, meeting?.id) {
+        // Trafienie w treści zawsze otwiera transkrypt — inaczej użytkownik
+        // widzi podsumowanie i nie wie, po co go tu przeniesiono.
+        if (!highlightQuery.isNullOrBlank() || focusOrdinal != null) tab = 1
     }
 
     LaunchedEffect(promptTopic, meeting?.id) {
@@ -274,9 +288,9 @@ fun MeetingScreen(
                 )
                 1 -> TranscriptTab(
                     state = state,
-                    pendingOrdinal = pendingOrdinal,
-                    onConsumed = { pendingOrdinal = null },
-                    scrollToOrdinal = focusOrdinal,
+                    query = activeQuery,
+                    preferredOrdinal = focusOrdinal,
+                    onClearQuery = { activeQuery = null },
                     onPlaySegment = { ms -> vm.seekTo(ms); PlaybackController.play() },
                     onAddTxt = { vm.openTxtPicker() }
                 )
@@ -538,9 +552,9 @@ private fun SummaryTab(
 @Composable
 private fun TranscriptTab(
     state: MeetingUiState,
-    pendingOrdinal: Int?,
-    onConsumed: () -> Unit,
-    scrollToOrdinal: Int? = null,
+    query: String?,
+    preferredOrdinal: Int?,
+    onClearQuery: () -> Unit,
     onPlaySegment: (Long) -> Unit,
     onAddTxt: () -> Unit
 ) {
@@ -563,40 +577,113 @@ private fun TranscriptTab(
         }
         return
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(scrollToOrdinal, segments.size) {
-        val target = scrollToOrdinal ?: return@LaunchedEffect
-        val index = segments.indexOfFirst { it.ordinal == target }
-        if (index >= 0) listState.animateScrollToItem(index)
+
+    val sources = remember(segments) { segments.map { SourceSegment(it.ordinal, it.rawText) } }
+    // Trafienia liczymy z oryginalnego tekstu, a nie z `searchText` w bazie:
+    // potrzebny jest zakres do podświetlenia, nie tylko informacja „jest”.
+    val hits = remember(sources, query) {
+        if (query.isNullOrBlank()) emptyList()
+        else TranscriptHits.find(sources, query)
     }
-    LazyColumn(state = listState, contentPadding = PaddingValues(16.dp)) {
-        items(segments, key = { it.ordinal }) { segment ->
-            val highlighted = segment.ordinal == pendingOrdinal
+    var hitIndex by remember(hits, preferredOrdinal) {
+        mutableIntStateOf(TranscriptHits.startIndex(hits, preferredOrdinal))
+    }
+    // Po zmianie listy trafień indeks mógłby wskazywać poza nią — czytamy zawsze bezpieczny.
+    val index = if (hits.isEmpty()) -1 else hitIndex.coerceIn(0, hits.lastIndex)
+    val current = hits.getOrNull(index)
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(current) {
+        val target = current?.segmentIndex ?: return@LaunchedEffect
+        if (target in segments.indices) listState.scrollToItem(target)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        if (hits.isNotEmpty()) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(if (highlighted) SzufladaColors.Highlight else Color.Transparent)
-                    .padding(vertical = 10.dp, horizontal = if (highlighted) 8.dp else 0.dp)
+                    .background(SzufladaColors.Highlight)
+                    .padding(start = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.width(84.dp)) {
-                    if (segment.startMs != null) {
-                        TextButton(
-                            onClick = { onPlaySegment(segment.startMs!!) },
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Text(
-                                formatDuration(segment.startMs!!),
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    } else {
-                        MetaText("—")
+                Text(
+                    "Trafienie ${index + 1} z ${hits.size}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                if (hits.size > 1) {
+                    IconButton(
+                        onClick = { hitIndex = index - 1 },
+                        enabled = index > 0
+                    ) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Poprzednie trafienie")
+                    }
+                    IconButton(
+                        onClick = { hitIndex = index + 1 },
+                        enabled = index < hits.lastIndex
+                    ) {
+                        Icon(Icons.Filled.ArrowForward, contentDescription = "Następne trafienie")
                     }
                 }
-                Text(segment.rawText, style = MaterialTheme.typography.bodyLarge)
+                TextButton(onClick = onClearQuery) { Text("Wyczyść filtr") }
             }
-            DividerSoft()
+        }
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            items(segments, key = { it.ordinal }) { segment ->
+                val hit = current?.takeIf { it.segmentOrdinal == segment.ordinal }
+                val display = remember(segment.rawText, hit) {
+                    if (hit == null || hit.start < 0 || hit.start >= hit.end ||
+                        hit.end > segment.rawText.length
+                    ) {
+                        AnnotatedString(segment.rawText)
+                    } else {
+                        buildAnnotatedString {
+                            append(segment.rawText)
+                            // Stonowane tło w palecie aplikacji — na E Ink ma być widać
+                            // fragment, a nie świecić jak zakreślacz.
+                            addStyle(SpanStyle(background = SzufladaColors.SearchHit), hit.start, hit.end)
+                        }
+                    }
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (hit != null) SzufladaColors.Highlight else Color.Transparent,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .then(
+                            if (hit != null) {
+                                Modifier.border(1.dp, SzufladaColors.SearchHitBorder, RoundedCornerShape(6.dp))
+                            } else Modifier
+                        )
+                        .padding(vertical = 10.dp, horizontal = if (hit != null) 8.dp else 0.dp)
+                ) {
+                    Column(Modifier.width(84.dp)) {
+                        if (segment.startMs != null) {
+                            TextButton(
+                                onClick = { onPlaySegment(segment.startMs!!) },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text(
+                                    formatDuration(segment.startMs!!),
+                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        } else {
+                            MetaText("—")
+                        }
+                    }
+                    Text(display, style = MaterialTheme.typography.bodyLarge)
+                }
+                DividerSoft()
+            }
         }
     }
 }
