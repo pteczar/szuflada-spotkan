@@ -55,6 +55,7 @@ import pl.teczar.szuflada.data.TxtMeetingTarget
 import pl.teczar.szuflada.data.TxtNameMode
 import pl.teczar.szuflada.data.TxtNameResult
 import pl.teczar.szuflada.drive.DriveFile
+import pl.teczar.szuflada.ui.components.mergeForA11y
 import pl.teczar.szuflada.ui.components.ChipTone
 import pl.teczar.szuflada.ui.components.DividerSoft
 import pl.teczar.szuflada.ui.components.EmptyBlock
@@ -148,7 +149,7 @@ fun AssignTxtScreen(
                     Modifier
                         .fillMaxWidth()
                         .background(SzufladaColors.Highlight)
-                        .clickable { vm.clearMessage() }
+                        .mergeForA11y().clickable { vm.clearMessage() }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -404,7 +405,7 @@ private fun PickerRow(file: DriveFile, onPick: () -> Unit) {
         border = BorderStroke(1.dp, SzufladaColors.BorderStrong),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onPick)
+            .mergeForA11y().clickable(onClick = onPick)
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.teczar.szuflada.data.MeetingRow
 import pl.teczar.szuflada.rec.RecordingUiState
+import pl.teczar.szuflada.ui.components.mergeForA11y
 import pl.teczar.szuflada.ui.components.DividerSoft
 import pl.teczar.szuflada.ui.components.EmptyBlock
 import pl.teczar.szuflada.ui.components.MetaText
@@ -141,7 +142,7 @@ fun LibraryScreen(
                     Modifier
                         .fillMaxWidth()
                         .background(SzufladaColors.Highlight)
-                        .clickable { vm.clearMessage() }
+                        .mergeForA11y().clickable { vm.clearMessage() }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -283,7 +284,7 @@ private fun RecordingBanner(state: RecordingUiState, onOpen: () -> Unit, onStop:
             .fillMaxWidth()
             .background(SzufladaColors.Highlight)
             .focusRing()
-            .clickable { onOpen() }
+            .mergeForA11y().clickable { onOpen() }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

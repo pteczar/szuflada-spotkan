@@ -79,6 +79,7 @@ import pl.teczar.szuflada.data.MeetingFileEntity
 import pl.teczar.szuflada.playback.PlaybackController
 import pl.teczar.szuflada.text.SourceSegment
 import pl.teczar.szuflada.text.TranscriptHits
+import pl.teczar.szuflada.ui.components.mergeForA11y
 import pl.teczar.szuflada.ui.components.DividerSoft
 import pl.teczar.szuflada.ui.components.EmptyBlock
 import pl.teczar.szuflada.ui.components.MetaText
@@ -249,7 +250,7 @@ fun MeetingScreen(
                     Modifier
                         .fillMaxWidth()
                         .background(SzufladaColors.Highlight)
-                        .clickable { vm.clearMessage() }
+                        .mergeForA11y().clickable { vm.clearMessage() }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -342,7 +343,7 @@ fun MeetingScreen(
                     } else {
                         state.pickerFiles.take(12).forEach { file ->
                             Column(
-                                Modifier.fillMaxWidth().clickable { vm.linkChosenFile(file) }.padding(vertical = 12.dp)
+                                Modifier.fillMaxWidth().mergeForA11y().clickable { vm.linkChosenFile(file) }.padding(vertical = 12.dp)
                             ) {
                                 Text(file.name, style = MaterialTheme.typography.bodyLarge)
                                 MetaText((file.modifiedTime ?: file.viewedByMeTime ?: "").take(10))

@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.teczar.szuflada.data.PdfMeetingTarget
 import pl.teczar.szuflada.data.PdfShareProblem
 import pl.teczar.szuflada.data.PdfShareRules
+import pl.teczar.szuflada.ui.components.mergeForA11y
 import pl.teczar.szuflada.ui.components.ChipTone
 import pl.teczar.szuflada.ui.components.DividerSoft
 import pl.teczar.szuflada.ui.components.EmptyBlock
@@ -143,7 +144,7 @@ fun SharedPdfScreen(
                     Modifier
                         .fillMaxWidth()
                         .background(SzufladaColors.Highlight)
-                        .clickable { vm.clearMessage() }
+                        .mergeForA11y().clickable { vm.clearMessage() }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

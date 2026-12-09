@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import pl.teczar.szuflada.ui.components.mergeForA11y
 import pl.teczar.szuflada.data.ServiceLocator
 import pl.teczar.szuflada.drive.CreateResult
 import pl.teczar.szuflada.drive.FolderEntry
@@ -153,7 +154,7 @@ fun FolderBrowserScreen(onBack: () -> Unit, onDone: () -> Unit) {
                 else -> LazyColumn(Modifier.weight(1f)) {
                     items(folders, key = { it.id }) { folder ->
                         Column(
-                            Modifier.fillMaxWidth().clickable { open(folder) }.padding(vertical = 14.dp)
+                            Modifier.fillMaxWidth().mergeForA11y().clickable { open(folder) }.padding(vertical = 14.dp)
                         ) {
                             Text(folder.name, style = MaterialTheme.typography.bodyLarge)
                         }

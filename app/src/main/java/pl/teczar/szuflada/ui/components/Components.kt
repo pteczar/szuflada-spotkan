@@ -209,7 +209,7 @@ fun SzufladaTabs(
             Column(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .clickable { onSelect(index) }
+                    .mergeForA11y().clickable { onSelect(index) }
                     .semantics { contentDescription = title; }
                     .padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -275,3 +275,9 @@ fun QuoteCard(
 fun DividerSoft(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(SzufladaColors.BorderSoft))
 }
+
+/**
+ * Scala napisy dzieci w jeden węzeł semantyki. Bez tego kontener z `Modifier.clickable`
+ * (np. wiersz listy) jest dla TalkBacka „przyciskiem bez nazwy”, a tekst obok czyta osobno.
+ */
+fun Modifier.mergeForA11y(): Modifier = this.semantics(mergeDescendants = true) {}

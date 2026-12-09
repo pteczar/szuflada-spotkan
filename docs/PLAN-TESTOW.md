@@ -809,3 +809,20 @@ zakładek **nie wraca**, ikonka „i” otwiera go z powrotem i da się zamkną�
 Ikonka „i” sugerowała informację, a tu jest problem — zamieniona na **„!” w czerwonej ramce**
 (`SzufladaColors.Danger #8C2F1B`, 40 dp, obwódka 2 dp). Opis dla TalkBack:
 „Uwaga: pismo odręczne może być niewidoczne”. Sprawdzone: wykrzyknik kompletny, nieucięty.
+
+### A15 — TalkBack (1.4.18 / 126, SHA `e1b3ca179ece61f7`)
+
+TalkBack **jest tylko na Motoroli**; BOOX nie ma czytnika ekranu (tylko menu dostępności systemu).
+Na MOTO włączony przez `settings put secure enabled_accessibility_services …TalkBackService`:
+
+- zielona ramka fokusu pojawiła się na nagłówku „Szuflada”, po gestach przesunęła się na elementy
+  karty spotkania (przycisk „Wstecz”), czyli czytnik **przechodzi po aplikacji i nic nie wybucha**;
+- sprawdzenia treści wypowiedzi nie ma — logcat TalkBacka jest niedostępny bez uprawnień, więc
+  „czyta sensownie” pozostaje do oceny uchem, nie zrzutem;
+- wyłączone po teście (`accessibility_enabled 0` + `am force-stop com.google.android.marvin.talkback`);
+  kontrola pikselowa: 0 zielonych pikseli, procesu brak.
+
+Dodane `Modifier.mergeForA11y()` (`semantics(mergeDescendants = true)`) na kontenerach z `clickable`
+(wiersze biblioteki, zakładki trybu, kafle wyboru, banery) — kontener z tekstem w środku przestaje być
+„przyciskiem bez nazwy”. **Uwaga:** `uiautomator dump` nie odzwierciedla scalonej semantyki Composa,
+więc audyt „ile klikalnych bez etykiety” daje fałszywe alarmy i nie służy jako miara.
