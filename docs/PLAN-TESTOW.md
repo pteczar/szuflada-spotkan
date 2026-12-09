@@ -717,3 +717,23 @@ Nagranie 03:43 zatrzymane, pytanie o temat, temat `tematnowycalkiem`, plik na Dy
 Przy okazji: licznik w powiadomieniu stał na `00:00:00` do pierwszego odświeżenia.
 Zamieniony na systemowy chronometr (`setUsesChronometer`, `setWhen(now - elapsed)`), tekst bez
 własnego czasu. Sprawdzone zrzutami: `00:12` → `00:25` po 12 s.
+
+### A09 — autołączenie TXT z folderu dnia, część 1 (1.4.11 / 119, SHA `83bfa9fc5bf7a19c`)
+
+Wada: przycisk **„Dodaj transkrypt”** zawsze otwierał picker „Dołącz transkrypt z Dysku”, mimo że
+`LibraryScanner.autoLink` umie jednoznacznie podłączyć plik leżący obok nagrania. Efekt: plik
+`2026-12-09_15-21_15-22.txt` leżał w folderze, a karta pokazywała „Brak transkryptu”.
+
+Po poprawce `MeetingViewModel.addTxt()` najpierw próbuje autołączenia (jedna wolna para dla tej
+nazwy bazowej), a picker otwiera tylko wtedy, gdy pary nie ma. Sprawdzone: karta 15:21–15:22 →
+„Dodaj transkrypt” → **„Transkrypt nie zawiera tekstu”** (nagranie było ciche, plik 66 B),
+biblioteka z „Brak TXT” na **„Transkrypt”**.
+
+### A10 — plik już przypisany do innego spotkania
+
+Próba przypisania `2026-12-08_16-42_16-42 — KonfB.txt` (należy do `KonfB`) do innego spotkania:
+baner **„Ten plik jest już przypisany do innego spotkania. Jeden transkrypt…”** — zachowanie zgodne
+z regułą „jeden TXT na spotkanie”, bez cichego przepinania.
+
+**Do zrobienia w A09:** rozszerzenia `.TXT` i `x.txt.gif`, dwa TXT o tej samej nazwie (wybór),
+plik wygenerowany późno, wskazanie starszego spotkania.

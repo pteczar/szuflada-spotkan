@@ -295,7 +295,7 @@ fun MeetingScreen(
                 0 -> SummaryTab(
                     state = state,
                     onPlayQuote = { ms -> vm.seekTo(ms); PlaybackController.play() },
-                    onAddTxt = { vm.openTxtPicker() },
+                    onAddTxt = { vm.addTxt() },
                     onRebuild = { vm.buildSummaryNow() }
                 )
                 1 -> TranscriptTab(
@@ -304,7 +304,7 @@ fun MeetingScreen(
                     preferredOrdinal = focusOrdinal,
                     onClearQuery = { activeQuery = null },
                     onPlaySegment = { ms -> vm.seekTo(ms); PlaybackController.play() },
-                    onAddTxt = { vm.openTxtPicker() }
+                    onAddTxt = { vm.addTxt() }
                 )
                 else -> PdfTab(
                     file = state.detail?.file(FileRole.PDF),

@@ -564,6 +564,33 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
         }
     }
 
+    /**
+     * A09: „Dodaj transkrypt” najpierw próbuje jednoznacznego autołączenia z folderu dnia
+     * (jedna wolna para TXT dla tej nazwy bazowej). Picker otwieramy tylko wtedy, gdy takiej
+     * pary nie ma — wtedy człowiek wybiera sam. Wcześniej przycisk zawsze otwierał picker,
+     * więc plik leżący obok nagrania trzeba było szukać ręcznie.
+     */
+    fun addTxt() {
+        if (transient.value.busy) return
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true)
+            val linked = runCatching { ServiceLocator.drive.autoLinkTxt(meetingId) }.getOrDefault(false)
+            transient.value = transient.value.copy(busy = false)
+            if (linked) {
+                val count = runCatching { ServiceLocator.indexer.index(meetingId, force = true) }.getOrDefault(0)
+                transient.value = transient.value.copy(
+                    message = when {
+                        count > 0 -> "Transkrypt dołączony z folderu spotkania. Cytaty gotowe."
+                        count == 0 -> "Transkrypt nie zawiera tekstu."
+                        else -> "Transkrypt jest na Dysku, ale nie udało się go odczytać. Spróbuj po połączeniu z siecią."
+                    }
+                )
+            } else {
+                openTxtPicker()
+            }
+        }
+    }
+
     fun linkTxt() {
         viewModelScope.launch {
             transient.value = transient.value.copy(busy = true)
