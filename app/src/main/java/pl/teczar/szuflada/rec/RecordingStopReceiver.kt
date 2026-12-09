@@ -1,0 +1,18 @@
+package pl.teczar.szuflada.rec
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+
+/**
+ * Akcja Stop z powiadomienia. Przekazuje żądanie przez repozytorium, które
+ * pilnuje fazy sesji; powtórzone dotknięcia są bezpieczne, bo usługa finalizuje
+ * tylko raz.
+ */
+class RecordingStopReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != RecordingIntents.ACTION_STOP) return
+        RecordingRepository.stop(context)
+    }
+}

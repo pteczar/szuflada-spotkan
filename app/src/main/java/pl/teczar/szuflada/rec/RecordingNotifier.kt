@@ -1,0 +1,196 @@
+package pl.teczar.szuflada.rec
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import pl.teczar.szuflada.MainActivity
+
+/**
+ * Powiadomienia nagrywania. Kanał „Nagrywanie” jest tworzony raz; powiadomienie
+ * trwałe ma Stop i Dodaj temat, a po zakończeniu pojawia się osobne powiadomienie
+ * z akcją tematu, które prowadzi do właściwego spotkania.
+ */
+internal object RecordingNotifier {
+
+    const val CHANNEL_ID = "recording"
+    const val ONGOING_ID = 4101
+    const val FINISHED_ID = 4102
+    const val FAILED_ID = 4103
+
+    private const val REQUEST_CONTENT = 5101
+    private const val REQUEST_STOP = 5102
+    private const val REQUEST_TOPIC = 5103
+
+    fun createChannel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Nagrywanie",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Powiadomienie o trwającym nagrywaniu spotkania"
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    fun ongoing(
+        context: Context,
+        meetingId: String?,
+        elapsedMs: Long,
+        starting: Boolean
+    ): Notification {
+        val text = when {
+            starting -> "Przygotowywanie mikrofonu…"
+            elapsedMs > 0L -> "Nagranie trwa · ${formatDuration(elapsedMs)}"
+            else -> "Nagranie trwa"
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Nagrywanie spotkania")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(contentIntent(context, meetingId, openTopic = false))
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop",
+                stopIntent(context)
+            )
+            .addAction(
+                android.R.drawable.ic_menu_edit,
+                "Dodaj temat",
+                topicIntent(context, meetingId)
+            )
+        return builder.build()
+    }
+
+    fun finished(context: Context, meetingId: String, interrupted: Boolean) {
+        if (!canPost(context)) return
+        val title = if (interrupted) "Nagranie przerwane" else "Nagranie zapisane"
+        val text = if (interrupted) {
+            "Zapisano dostępną część. Dodaj temat spotkania."
+        } else {
+            "Dodaj temat spotkania."
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setContentIntent(contentIntent(context, meetingId, openTopic = true))
+            .addAction(
+                android.R.drawable.ic_menu_edit,
+                "Dodaj temat",
+                topicIntent(context, meetingId)
+            )
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(FINISHED_ID, notification) }
+    }
+
+    fun failed(context: Context, message: String) {
+        if (!canPost(context)) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Nie udało się nagrać")
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(FAILED_ID, notification) }
+    }
+
+    fun cancelFinished(context: Context) {
+        runCatching { NotificationManagerCompat.from(context).cancel(FINISHED_ID) }
+    }
+
+    fun canPost(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        return runCatching {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }.getOrDefault(false)
+    }
+
+    private fun contentIntent(context: Context, meetingId: String?, openTopic: Boolean): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            if (meetingId != null) putExtra(RecordingIntents.EXTRA_MEETING_ID, meetingId)
+            putExtra(RecordingIntents.EXTRA_OPEN_TOPIC_PROMPT, openTopic)
+        }
+        return PendingIntent.getActivity(
+            context,
+            REQUEST_CONTENT,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun stopIntent(context: Context): PendingIntent {
+        val intent = Intent(context, RecordingStopReceiver::class.java).apply {
+            action = RecordingIntents.ACTION_STOP
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            REQUEST_STOP,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun topicIntent(context: Context, meetingId: String?): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            if (meetingId != null) putExtra(RecordingIntents.EXTRA_MEETING_ID, meetingId)
+            putExtra(RecordingIntents.EXTRA_OPEN_TOPIC_PROMPT, true)
+        }
+        return PendingIntent.getActivity(
+            context,
+            REQUEST_TOPIC,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return "%02d:%02d:%02d".format(hours, minutes, seconds)
+    }
+}

@@ -1,0 +1,197 @@
+package pl.teczar.szuflada.ui.library
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import pl.teczar.szuflada.data.MeetingRepository
+import pl.teczar.szuflada.data.MeetingRow
+import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.text.TextNormalizer
+
+enum class SearchMode { CONTENT, TOPIC }
+
+data class Filters(
+    val query: String = "",
+    val mode: SearchMode = SearchMode.CONTENT,
+    val from: String? = null,
+    val to: String? = null
+) {
+    val hasDate: Boolean get() = from != null || to != null
+    val active: Boolean get() = query.isNotBlank() || hasDate
+}
+
+/** Cel zmiany nazwy: spotkanie i jego obecny temat (do wypełnienia pola). */
+data class RenameTarget(val meetingId: String, val current: String)
+
+data class ContentHit(val meetingId: String, val ordinal: Int, val text: String, val timeMs: Long?)
+
+data class LibraryUiState(
+    val rows: List<MeetingRow> = emptyList(),
+    val filters: Filters = Filters(),
+    val hits: List<ContentHit> = emptyList(),
+    val loading: Boolean = true,
+    val pendingImport: pl.teczar.szuflada.data.PendingImportEntity? = null
+)
+
+@OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class LibraryViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val repo = MeetingRepository(ServiceLocator.db, ServiceLocator.settings)
+    private val filters = MutableStateFlow(Filters())
+
+    private val _actions = MutableStateFlow<RenameTarget?>(null)
+    /** Karta z otwartym menu akcji (długie przytrzymanie). */
+    val actions: StateFlow<RenameTarget?> = _actions
+
+    private val _deleteConfirm = MutableStateFlow<RenameTarget?>(null)
+    /** Otwarte potwierdzenie usunięcia. */
+    val deleteConfirm: StateFlow<RenameTarget?> = _deleteConfirm
+
+    private val _message = MutableStateFlow<String?>(null)
+    /** Komunikat po usunięciu — pokazywany nad listą. */
+    val message: StateFlow<String?> = _message
+
+    fun openActions(meetingId: String, topic: String?) {
+        _actions.value = RenameTarget(meetingId, topic.orEmpty())
+    }
+
+    fun closeActions() { _actions.value = null }
+
+    fun askDelete(target: RenameTarget) {
+        _actions.value = null
+        _deleteConfirm.value = target
+    }
+
+    fun cancelDelete() { _deleteConfirm.value = null }
+
+    fun clearMessage() { _message.value = null }
+
+    fun delete(meetingId: String, alsoDrive: Boolean) {
+        _deleteConfirm.value = null
+        viewModelScope.launch {
+            val result = runCatching { ServiceLocator.drive.deleteMeeting(meetingId, alsoDrive) }
+                .getOrElse { it.message ?: "Nie udało się usunąć spotkania." }
+            _message.value = result
+        }
+    }
+
+    private val _rename = MutableStateFlow<RenameTarget?>(null)
+    /** Otwarte okno zmiany nazwy; `null` gdy zamknięte. */
+    val rename: StateFlow<RenameTarget?> = _rename
+
+    fun openRename(meetingId: String, topic: String?) {
+        _rename.value = RenameTarget(meetingId, topic.orEmpty())
+    }
+
+    fun closeRename() { _rename.value = null }
+
+    /**
+     * Zmiana nazwy wszędzie: temat w bazie, `baseName`, nazwy plików lokalnych i na Dysku.
+     * Operacja idzie przez kolejkę, więc działa też bez sieci — dogra się później.
+     */
+    fun applyRename(meetingId: String, newTopic: String) {
+        _rename.value = null
+        viewModelScope.launch {
+            runCatching {
+                MeetingRepository(ServiceLocator.db, ServiceLocator.settings)
+                    .updateTopicAndRebuild(meetingId, newTopic.trim().ifBlank { null })
+                ServiceLocator.drive.applyTopic(meetingId)
+                ServiceLocator.indexer.rebuildSummary(meetingId)
+            }
+        }
+    }
+    private val hits = MutableStateFlow<List<ContentHit>>(emptyList())
+
+    val state: StateFlow<LibraryUiState> = combine(
+        repo.observeMeetings().debounce(60),
+        filters,
+        hits,
+        ServiceLocator.db.pendingImportDao().observeAll()
+    ) { rows, f, h, pending ->
+        LibraryUiState(
+            rows = applyFilters(rows, f),
+            filters = f,
+            hits = h,
+            loading = false,
+            pendingImport = pending.firstOrNull { it.state == "WAITING" }
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
+
+    /** Przypisanie PDF udostępnionego z BOOX Notes do wybranego spotkania (F10). */
+    fun assignPendingPdf(item: pl.teczar.szuflada.data.PendingImportEntity, meetingId: String) {
+        viewModelScope.launch {
+            runCatching {
+                ServiceLocator.drive.queue.enqueuePdfUpload(meetingId, item.localPath, item.displayName)
+                ServiceLocator.db.pendingImportDao().delete(item.id)
+                pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
+            }
+        }
+    }
+
+    fun dismissPendingPdf(item: pl.teczar.szuflada.data.PendingImportEntity) {
+        viewModelScope.launch { ServiceLocator.db.pendingImportDao().delete(item.id) }
+    }
+
+    private fun applyFilters(rows: List<MeetingRow>, f: Filters): List<MeetingRow> {
+        var out = rows
+        if (f.from != null) out = out.filter { it.meeting.localStartDate >= f.from }
+        if (f.to != null) out = out.filter { it.meeting.localStartDate <= f.to }
+        if (f.query.isNotBlank() && f.mode == SearchMode.TOPIC) {
+            val q = TextNormalizer.searchForm(f.query)
+            out = out.filter { TextNormalizer.searchForm(it.title).contains(q) }
+        }
+        if (f.query.isNotBlank() && f.mode == SearchMode.CONTENT) {
+            val ids = hits.value.map { it.meetingId }.toSet()
+            out = out.filter { it.meeting.id in ids }
+        }
+        return out
+    }
+
+    fun setQuery(q: String) {
+        filters.value = filters.value.copy(query = q)
+        refreshContentHits()
+    }
+
+    fun setMode(mode: SearchMode) {
+        filters.value = filters.value.copy(mode = mode)
+        refreshContentHits()
+    }
+
+    fun setDateRange(from: String?, to: String?) {
+        filters.value = filters.value.copy(from = from, to = to)
+        refreshContentHits()
+    }
+
+    fun clearFilters() {
+        filters.value = Filters()
+        hits.value = emptyList()
+    }
+
+    fun refreshContentHits() {
+        val f = filters.value
+        if (f.mode != SearchMode.CONTENT || f.query.isBlank()) {
+            hits.value = emptyList()
+            return
+        }
+        viewModelScope.launch {
+            val segments = repo.searchContent(f.query, f.from, f.to)
+            hits.value = segments.map { s ->
+                ContentHit(s.meetingId, s.ordinal, s.rawText, s.startMs)
+            }
+        }
+    }
+
+    fun syncNow() {
+        pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
+    }
+}

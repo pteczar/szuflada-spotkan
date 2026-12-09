@@ -1,0 +1,74 @@
+2026-12-08 13:03:21  watcher start: root=G:\My Drive\Szuflada Test model=mobiuslabsgmbh/faster-whisper-large-v3-turbo once=True
+2026-12-08 13:03:21  start: G:\My Drive\Szuflada Test\2026-11-29\2026-11-29_21-42_21-43.m4a
+2026-12-08 13:03:52  gotowe (31 s): 2026-11-29_21-42_21-43.m4a
+2026-12-08 13:03:52  start: G:\My Drive\Szuflada Test\2026-11-29\2026-11-29_21-51_21-51.m4a
+2026-12-08 13:04:15  gotowe (24 s): 2026-11-29_21-51_21-51.m4a
+2026-12-08 13:04:15  start: G:\My Drive\Szuflada Test\2026-11-29\2026-11-29_22-05_22-06.m4a
+2026-12-08 13:04:43  gotowe (27 s): 2026-11-29_22-05_22-06.m4a
+2026-12-08 13:04:43  start: G:\My Drive\Szuflada Test\2026-11-30\2026-11-30_09-31_10-31.m4a
+2026-12-08 13:45:06  gotowe (2424 s): 2026-11-30_09-31_10-31.m4a
+2026-12-08 13:45:06  start: G:\My Drive\Szuflada Test\2026-12-02\2026-12-02_17-47_17-47.m4a
+2026-12-08 13:45:27  gotowe (21 s): 2026-12-02_17-47_17-47.m4a
+2026-12-08 13:45:27  start: G:\My Drive\Szuflada Test\2026-12-02\2026-12-02_17-50_19-12.m4a
+2026-12-08 15:02:47  gotowe (4639 s): 2026-12-02_17-50_19-12.m4a
+2026-12-08 15:02:47  start: G:\My Drive\Szuflada Test\2026-12-07\2026-12-07_18-36_18-37.m4a
+2026-12-08 15:03:13  gotowe (26 s): 2026-12-07_18-36_18-37.m4a
+2026-12-08 15:03:13  start: G:\My Drive\Szuflada Test\2026-12-07\2026-12-07_18-45_18-45.m4a
+2026-12-08 15:03:47  gotowe (34 s): 2026-12-07_18-45_18-45.m4a
+2026-12-08 15:03:47  start: G:\My Drive\Szuflada Test\2026-12-07\2026-12-07_18-46_18-46.m4a
+2026-12-08 15:04:09  gotowe (23 s): 2026-12-07_18-46_18-46.m4a
+2026-12-08 15:04:09  start: G:\My Drive\Szuflada Test\2026-12-07\2026-12-07_18-46_18-47.m4a
+2026-12-08 15:04:31  gotowe (21 s): 2026-12-07_18-46_18-47.m4a
+2026-12-08 15:04:31  start: G:\My Drive\Szuflada Test\2026-12-07\2026-12-07_18-52_18-53.m4a
+2026-12-08 15:05:08  gotowe (37 s): 2026-12-07_18-52_18-53.m4a
+2026-12-08 15:20:23  watcher start: root=G:\My Drive\Szuflada Test model=mobiuslabsgmbh/faster-whisper-large-v3-turbo once=False
+2026-12-08 15:20:23  start: G:\My Drive\Szuflada Test\2026-12-07\2026-12-07_19-44_19-45 — 2Rename.m4a
+2026-12-08 15:20:43  gotowe (20 s): 2026-12-07_19-44_19-45 — 2Rename.m4a
+2026-12-08 15:20:43  start: G:\My Drive\Szuflada Test\2026-12-07\2026-12-07_20-10_20-11.m4a
+2026-12-08 15:21:46  gotowe (64 s): 2026-12-07_20-10_20-11.m4a
+2026-12-08 15:21:46  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_11-45_11-46.m4a
+2026-12-08 15:22:12  gotowe (26 s): 2026-12-08_11-45_11-46.m4a
+2026-12-08 15:22:12  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_13-13_13-14.m4a
+2026-12-08 15:22:42  gotowe (30 s): 2026-12-08_13-13_13-14.m4a
+2026-12-08 15:22:42  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_13-18_13-18 — SSyncTestdeck andadeckdeck tomorrow call.m4a
+2026-12-08 15:23:04  gotowe (22 s): 2026-12-08_13-18_13-18 — SSyncTestdeck andadeckdeck tomorrow call.m4a
+2026-12-08 15:33:02  watcher start: root=G:\My Drive\Szuflada Test model=mobiuslabsgmbh/faster-whisper-large-v3-turbo once=False
+2026-12-08 15:35:03  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_15-32_15-33 — Czysty.m4a
+2026-12-08 15:35:35  gotowe (32 s): 2026-12-08_15-32_15-33 — Czysty.m4a
+2026-12-08 15:42:35  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_15-32_15-32 — KonfliktB2.m4a
+2026-12-08 15:43:14  gotowe (39 s): 2026-12-08_15-32_15-32 — KonfliktB2.m4a
+2026-12-08 15:47:14  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_15-32_15-32 — KonfliktB3.m4a
+2026-12-08 15:47:46  gotowe (32 s): 2026-12-08_15-32_15-32 — KonfliktB3.m4a
+2026-12-08 16:01:46  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_15-32_15-33 — Weryfikacja.m4a
+2026-12-08 16:02:16  gotowe (29 s): 2026-12-08_15-32_15-33 — Weryfikacja.m4a
+2026-12-08 16:24:16  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_15-32_15-33 — BanerA.m4a
+2026-12-08 16:24:58  gotowe (42 s): 2026-12-08_15-32_15-33 — BanerA.m4a
+2026-12-08 16:28:58  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_15-32_15-32 — SporB.m4a
+2026-12-08 16:29:37  gotowe (39 s): 2026-12-08_15-32_15-32 — SporB.m4a
+2026-12-08 16:33:37  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_15-32_15-33 — FinalA.m4a
+2026-12-08 16:34:15  gotowe (38 s): 2026-12-08_15-32_15-33 — FinalA.m4a
+2026-12-08 16:39:15  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_15-32_15-32 — FinalA.m4a
+2026-12-08 16:39:46  gotowe (31 s): 2026-12-08_15-32_15-32 — FinalA.m4a
+2026-12-08 16:41:46  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-38_16-39.m4a
+2026-12-08 16:42:27  gotowe (40 s): 2026-12-08_16-38_16-39.m4a
+2026-12-08 16:45:27  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-42_16-43 — NazwaTest.m4a
+2026-12-08 16:46:01  gotowe (34 s): 2026-12-08_16-42_16-43 — NazwaTest.m4a
+2026-12-08 16:56:01  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-42_16-42 — Final2B.m4a
+2026-12-08 16:56:43  gotowe (42 s): 2026-12-08_16-42_16-42 — Final2B.m4a
+2026-12-08 17:04:44  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-42_16-43 — Kontrola.m4a
+2026-12-08 17:05:14  gotowe (30 s): 2026-12-08_16-42_16-43 — Kontrola.m4a
+2026-12-09 11:46:25  watcher start: root=G:\My Drive\Szuflada Test model=mobiuslabsgmbh/faster-whisper-large-v3-turbo once=False
+2026-12-09 11:46:25  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-42_16-43 — ZostM.m4a
+2026-12-09 11:47:45  gotowe (80 s): 2026-12-08_16-42_16-43 — ZostM.m4a
+2026-12-09 11:52:46  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-38_16-38 — BezPlikow.m4a
+2026-12-09 11:53:42  gotowe (57 s): 2026-12-08_16-38_16-38 — BezPlikow.m4a
+2026-12-09 11:56:43  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-38_16-39 — SporM.m4a
+2026-12-09 11:57:45  gotowe (62 s): 2026-12-08_16-38_16-39 — SporM.m4a
+2026-12-09 12:01:45  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-38_16-39 — StarM.m4a
+2026-12-09 12:02:22  gotowe (37 s): 2026-12-08_16-38_16-39 — StarM.m4a
+2026-12-09 12:41:24  start: G:\My Drive\Szuflada Test\2026-12-09\2026-12-09_11-39_12-39 — DlugieTest.m4a
+2026-12-09 13:29:27  gotowe (2883 s): 2026-12-09_11-39_12-39 — DlugieTest.m4a
+2026-12-09 13:30:27  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-38_16-38 — WalkaB.m4a
+2026-12-09 13:31:05  gotowe (38 s): 2026-12-08_16-38_16-38 — WalkaB.m4a
+2026-12-09 13:31:05  start: G:\My Drive\Szuflada Test\2026-12-08\2026-12-08_16-42_16-42 — KonfB.m4a
+2026-12-09 13:31:42  gotowe (37 s): 2026-12-08_16-42_16-42 — KonfB.m4a

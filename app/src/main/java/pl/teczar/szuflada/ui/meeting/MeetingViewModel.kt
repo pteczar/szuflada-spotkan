@@ -1,0 +1,667 @@
+package pl.teczar.szuflada.ui.meeting
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import pl.teczar.szuflada.data.FileRole
+import pl.teczar.szuflada.rec.RecLog
+import pl.teczar.szuflada.data.MeetingDetail
+import pl.teczar.szuflada.data.MeetingRepository
+import pl.teczar.szuflada.data.PlaybackEntity
+import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.data.TopicMode
+import pl.teczar.szuflada.text.ParsedSegment
+import pl.teczar.szuflada.text.Quote
+import pl.teczar.szuflada.text.QuoteSelector
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+data class MeetingUiState(
+    val detail: MeetingDetail? = null,
+    val quotes: List<Quote> = emptyList(),
+    val playing: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val source: String = "",
+    val message: String? = null,
+    val busy: Boolean = false,
+    val topicDialog: Boolean = false,
+    val conflict: PlaybackEntity? = null,
+    val pdfSuggestion: PdfSuggestionUi? = null,
+    val pdfUnavailable: String? = null,
+    val picker: String? = null,
+    val pickerFiles: List<pl.teczar.szuflada.drive.DriveFile> = emptyList(),
+    /** Więcej niż jedno nagranie tego spotkania na Dysku — decyzja należy do użytkownika. */
+    val audioCopies: List<pl.teczar.szuflada.data.AudioCopies.Copy> = emptyList(),
+    /** Temat nadpisany stanem z innego urządzenia — z możliwością cofnięcia. */
+    val topicNotice: pl.teczar.szuflada.data.TopicNotices.Notice? = null,
+    /** Sesja Google wygasła — wysyłka wymaga ponownego połączenia, nie „Ponów”. */
+    val authExpired: Boolean = false
+) {
+    val meeting get() = detail?.meeting
+}
+
+data class PdfSuggestionUi(
+    val pdfName: String,
+    val currentTopic: String?,
+    val proposedTopic: String,
+    val pdfFileId: String
+)
+
+class MeetingViewModel(app: Application, private val meetingId: String) : AndroidViewModel(app) {
+
+    private val repo = MeetingRepository(ServiceLocator.db, ServiceLocator.settings)
+    private val transient = MutableStateFlow(Transient())
+    private val authExpired = MutableStateFlow(false)
+    /** Podbicie wymusza ponowne odczytanie komunikatu o nadpisanej nazwie. */
+    private val noticeTick = MutableStateFlow(0)
+
+    private data class Transient(
+        val playing: Boolean = false,
+        val positionMs: Long = 0,
+        val durationMs: Long = 0,
+        val source: String = "",
+        val message: String? = null,
+        val busy: Boolean = false,
+        val topicDialog: Boolean = false,
+        val conflict: PlaybackEntity? = null,
+        val pdfSuggestion: PdfSuggestionUi? = null,
+        val pdfUnavailable: String? = null,
+        val picker: String? = null,
+        val pickerFiles: List<pl.teczar.szuflada.drive.DriveFile> = emptyList()
+    )
+
+    val state: StateFlow<MeetingUiState> = combine(
+        repo.observeDetail(meetingId),
+        transient,
+        authExpired,
+        noticeTick
+    ) { detail, t, expired, _ ->
+        MeetingUiState(
+            detail = detail,
+            quotes = quotesOf(detail),
+            playing = t.playing,
+            positionMs = t.positionMs,
+            durationMs = t.durationMs,
+            source = t.source,
+            message = t.message,
+            busy = t.busy,
+            topicDialog = t.topicDialog,
+            conflict = t.conflict,
+            pdfSuggestion = t.pdfSuggestion,
+            pdfUnavailable = t.pdfUnavailable,
+            picker = t.picker,
+            pickerFiles = t.pickerFiles,
+            // Komunikat wisi tylko wtedy, gdy w bazie faktycznie jest nazwa z Dysku,
+            // a zapisana „poprzednia” różni się od niej. Inaczej pokazywałby „Było: <ta sama nazwa>”.
+            topicNotice = pl.teczar.szuflada.data.TopicNotices.get(meetingId)?.let { notice ->
+                // Zaległy wpis konfliktu jest mocniejszym dowodem niż rodzaj komunikatu:
+                // spór zapisany wcześniej starszą wersją aplikacji miał kind=SEQ i baner znikał,
+                // choć wybór nadal czeka. Podnosimy go do CONF na podstawie samego konfliktu.
+                val pending = t.conflict?.conflictJson
+                val upgraded = if (notice.kind != pl.teczar.szuflada.data.TopicNotices.KIND_CONF &&
+                    pending != null && pending.contains("\"topic\"")
+                ) {
+                    val remote = runCatching {
+                        org.json.JSONObject(pending).optJSONObject("topic")?.optString("remote")
+                    }.getOrNull()
+                    if (!remote.isNullOrBlank() && remote != detail?.meeting?.topic) {
+                        pl.teczar.szuflada.data.TopicNotices.Notice(
+                            previous = detail?.meeting?.topic.orEmpty(),
+                            current = remote,
+                            deviceId = notice.deviceId,
+                            kind = pl.teczar.szuflada.data.TopicNotices.KIND_CONF
+                        )
+                    } else notice
+                } else notice
+                upgraded.takeIf { notice2 ->
+                    val shown = detail?.meeting?.topic
+                    if (notice2.kind == pl.teczar.szuflada.data.TopicNotices.KIND_CONF) {
+                    // Spór: liczy się to, że nazwa na Dysku różni się od tej, którą widzisz.
+                    notice.current.isNotBlank() && notice.current != shown
+                } else {
+                    // Zmiana z drugiego urządzenia: jest co cofać, gdy poprzednia nazwa zniknęła.
+                    notice2.previous.isNotBlank() && notice2.previous != shown
+                    }
+                }
+            },
+            audioCopies = pl.teczar.szuflada.data.AudioCopies.get(meetingId),
+            authExpired = expired
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MeetingUiState())
+
+    init {
+        viewModelScope.launch {
+            ServiceLocator.drive.authState.collect { auth ->
+                // Każdy stan inny niż Connected/Connecting oznacza, że wysyłka nie ma szans:
+                // karta musi powiedzieć „połącz ponownie", a nie proponować kolejną próbę.
+                authExpired.value = auth is pl.teczar.szuflada.drive.AuthState.NeedsReconnect ||
+                    auth is pl.teczar.szuflada.drive.AuthState.Disconnected
+            }
+        }
+        viewModelScope.launch {
+            repo.observeDetail(meetingId).collect { detail ->
+                maybeLoadPlayer(detail)
+                maybeSuggestPdfTopic(detail)
+                maybeShowPlaybackConflict(detail?.playback)
+            }
+        }
+    }
+
+    /**
+     * F10: gdy w folderze spotkania pojawi się PDF, proponujemy jego nazwę jako temat.
+     * Pytanie nie wraca po decyzji użytkownika (zapamiętanej per PDF i spotkanie).
+     */
+    private suspend fun maybeSuggestPdfTopic(detail: MeetingDetail?) {
+        val pdf = detail?.file(FileRole.PDF) ?: return
+        if (pdf.absent) return
+        val pdfId = pdf.driveFileId ?: return
+        val decided = ServiceLocator.db.pdfSuggestionDao().get(meetingId, pdfId)
+        if (decided != null) return
+        val proposed = topicFromPdfName(pdf.displayName) ?: return
+        if (proposed.isBlank()) return
+        if (proposed.equals(detail.meeting.topic?.trim(), ignoreCase = true)) return
+        if (transient.value.pdfSuggestion?.pdfFileId == pdfId) return
+        transient.value = transient.value.copy(
+            pdfSuggestion = PdfSuggestionUi(
+                pdfName = pdf.displayName ?: "notatka.pdf",
+                currentTopic = detail.meeting.topic,
+                proposedTopic = proposed,
+                pdfFileId = pdfId
+            )
+        )
+    }
+
+    /**
+     * F06: karta zawsze startuje od zapisanej pozycji (także po restarcie).
+     * Odtwarzacz ładujemy raz na spotkanie; dalsze zmiany obsługuje tick().
+     */
+    private fun maybeLoadPlayer(detail: MeetingDetail?) {
+        if (detail == null) return
+        val audio = detail.file(FileRole.AUDIO) ?: return
+        if (pl.teczar.szuflada.playback.PlaybackController.currentMeetingId() == meetingId) return
+        val start = detail.playback?.positionMs ?: 0L
+        pl.teczar.szuflada.playback.PlaybackController.load(
+            context = getApplication(),
+            track = pl.teczar.szuflada.playback.PlaybackController.Track(
+                meetingId = meetingId,
+                localPath = audio.localPath,
+                driveFileId = audio.driveFileId,
+                durationMs = detail.meeting.durationMs
+            ),
+            startMs = start
+        )
+        transient.value = transient.value.copy(
+            positionMs = start,
+            durationMs = detail.meeting.durationMs,
+            source = if (audio.localPath != null) "device" else "drive"
+        )
+    }
+
+    /** F13: dwie niezależne pozycje offline pokazujemy jako wybór, nie zgadujemy. */
+    private fun maybeShowPlaybackConflict(playback: PlaybackEntity?) {
+        if (playback == null) return
+        val json = playback.conflictJson ?: return
+        if (transient.value.conflict != null) return
+        val remote = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
+        val remotePos = remote.optLong("positionMs", -1L)
+        if (remotePos < 0) return
+        transient.value = transient.value.copy(
+            conflict = playback.copy(remotePositionMs = remotePos)
+        )
+    }
+
+    private fun topicFromPdfName(name: String?): String? {
+        if (name.isNullOrBlank()) return null
+        var base = name.substringBeforeLast('.', name)
+        // Prefiks czasowy nadawany przez aplikację: 2026-12-04_10-00_10-45 — Temat
+        val prefix = Regex("^\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}(_\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2})?_\\d{2}-\\d{2}\\s*—\\s*")
+        base = prefix.replace(base, "")
+        // Prefiks eksportu BOOX Notes: 2026-12-04 10.00 Temat
+        val boox = Regex("^\\d{4}-\\d{2}-\\d{2}[ _]\\d{2}[.:-]\\d{2}\\s*[-—]?\\s*")
+        base = boox.replace(base, "")
+        return base.trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun quotesOf(detail: MeetingDetail?): List<Quote> {
+        val segments = detail?.segments.orEmpty()
+        if (segments.isEmpty()) return emptyList()
+        val parsed = segments.map {
+            ParsedSegment(it.rawText, it.searchText, it.startMs, it.endMs)
+        }
+        return QuoteSelector.select(parsed, 5)
+    }
+
+    fun openTopicDialog() { transient.value = transient.value.copy(topicDialog = true) }
+    fun closeTopicDialog() { transient.value = transient.value.copy(topicDialog = false) }
+    fun clearMessage() { transient.value = transient.value.copy(message = null) }
+
+    /** Przywraca nazwę, która została nadpisana przez drugie urządzenie. */
+    fun revertTopicNotice() {
+        val notice = pl.teczar.szuflada.data.TopicNotices.get(meetingId) ?: return
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true)
+            runCatching {
+                repo.updateTopicAndRebuild(meetingId, notice.previous)
+                ServiceLocator.drive.applyTopic(meetingId)
+                ServiceLocator.indexer.rebuildSummary(meetingId)
+            }.onFailure { transient.value = transient.value.copy(message = it.message) }
+            pl.teczar.szuflada.data.TopicNotices.clear(meetingId)
+            noticeTick.value = noticeTick.value + 1
+            transient.value = transient.value.copy(
+                busy = false,
+                message = "Przywrócono nazwę: " + notice.previous
+            )
+        }
+    }
+
+    /** „Zostaw obie”: chowamy pytanie o duplikat dla tego zestawu kopii. */
+    fun keepAudioCopies() {
+        val copies = pl.teczar.szuflada.data.AudioCopies.get(meetingId)
+        pl.teczar.szuflada.data.AudioCopies.dismiss(meetingId, copies)
+        noticeTick.value = noticeTick.value + 1
+    }
+
+    /** „Do kosza”: przenosi wskazaną kopię do kosza na Dysku — tylko na wyraźne kliknięcie. */
+    fun discardAudioCopy(fileId: String) {
+        viewModelScope.launch {
+            val done = runCatching { ServiceLocator.drive.trashAudioCopy(meetingId, fileId) }
+                .onFailure { transient.value = transient.value.copy(message = it.message) }
+                .isSuccess
+            if (done) {
+                transient.value = transient.value.copy(message = "Kopia przeniesiona do kosza na Dysku.")
+            }
+            noticeTick.value = noticeTick.value + 1
+        }
+    }
+
+    /** Konflikt nazwy: bierzemy wersję z drugiego urządzenia. */
+    fun useTheirTopic() {
+        val notice = pl.teczar.szuflada.data.TopicNotices.get(meetingId) ?: return
+        viewModelScope.launch {
+            val done = runCatching { ServiceLocator.drive.resolveStateConflict(meetingId, useLocal = false) }
+                .onFailure { transient.value = transient.value.copy(message = it.message) }
+                .getOrDefault(false)
+            if (done) {
+                pl.teczar.szuflada.data.TopicNotices.clear(meetingId)
+                transient.value = transient.value.copy(message = "Wczytano nazwę z Dysku: " + notice.current)
+            } else {
+                transient.value = transient.value.copy(
+                    message = "Nie udało się wczytać nazwy z Dysku. Odśwież i spróbuj ponownie."
+                )
+            }
+            noticeTick.value = noticeTick.value + 1
+        }
+    }
+
+    /** Konflikt nazwy: zostawiamy miejscową i publikujemy ją jako nową zmianę. */
+    fun keepMyTopic() {
+        val notice = pl.teczar.szuflada.data.TopicNotices.get(meetingId) ?: return
+        viewModelScope.launch {
+            val done = runCatching {
+                val ok = ServiceLocator.drive.resolveStateConflict(meetingId, useLocal = true)
+                if (ok) ServiceLocator.drive.applyTopic(meetingId)
+                ok
+            }.onFailure { transient.value = transient.value.copy(message = it.message) }.getOrDefault(false)
+            if (done) {
+                pl.teczar.szuflada.data.TopicNotices.clear(meetingId)
+                transient.value = transient.value.copy(message = "Zostaje nazwa: " + notice.previous)
+            } else {
+                transient.value = transient.value.copy(
+                    message = "Nie udało się zapisać wyboru. Odśwież i spróbuj ponownie."
+                )
+            }
+            noticeTick.value = noticeTick.value + 1
+        }
+    }
+
+    fun dismissTopicNotice() {
+        pl.teczar.szuflada.data.TopicNotices.clear(meetingId)
+        noticeTick.value = noticeTick.value + 1
+    }
+
+    fun saveTopic(topic: String?) {
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true, topicDialog = false)
+            runCatching {
+                repo.updateTopicAndRebuild(meetingId, topic)
+                // Nazwy na Dysku i treść podsumowania idą za tematem (F04, F11).
+                ServiceLocator.drive.applyTopic(meetingId)
+                ServiceLocator.indexer.rebuildSummary(meetingId)
+            }.onFailure { transient.value = transient.value.copy(message = it.message) }
+            transient.value = transient.value.copy(busy = false)
+        }
+    }
+
+    fun togglePlayback() {
+        val player = pl.teczar.szuflada.playback.PlaybackController
+        if (player.isPlaying()) {
+            player.pause()
+            savePositionNow()
+            transient.value = transient.value.copy(playing = false, positionMs = player.positionMs())
+        } else {
+            player.play()
+            transient.value = transient.value.copy(playing = true)
+        }
+    }
+
+    fun seekTo(ms: Long) {
+        val player = pl.teczar.szuflada.playback.PlaybackController
+        player.seekTo(ms)
+        transient.value = transient.value.copy(positionMs = ms)
+        savePositionSoon()
+    }
+
+    /** Cichy zapis w trakcie odsłuchu — bez zleceń sieciowych. */
+    fun persistPosition() {
+        viewModelScope.launch {
+            val pos = pl.teczar.szuflada.playback.PlaybackController.positionMs()
+            // Zero znaczy „nie zaczęto odsłuchu”, a nie „wróć na początek”. Zapis zera
+            // przy samym otwarciu karty kasował postęp z drugiego urządzenia.
+            if (pos > 0) repo.savePlayback(meetingId, pos)
+        }
+    }
+
+    fun savePositionNow() {
+        viewModelScope.launch {
+            val pos = pl.teczar.szuflada.playback.PlaybackController.positionMs()
+            if (pos > 0) {
+                repo.savePlayback(meetingId, pos)
+                // Postęp odsłuchu jedzie na Dysk, żeby drugie urządzenie wznowiło to samo miejsce.
+                runCatching { ServiceLocator.drive.queue.enqueuePlaybackSync(meetingId) }
+                pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
+            }
+        }
+    }
+
+    private fun savePositionSoon() {
+        viewModelScope.launch {
+            repo.savePlayback(meetingId, pl.teczar.szuflada.playback.PlaybackController.positionMs())
+        }
+    }
+
+    fun tick() {
+        val player = pl.teczar.szuflada.playback.PlaybackController
+        if (player.currentMeetingId() == meetingId) {
+            transient.value = transient.value.copy(
+                playing = player.isPlaying(),
+                positionMs = player.positionMs(),
+                durationMs = player.durationMs()
+            )
+        }
+    }
+
+    /**
+     * Usuwa wpis, którego nagranie zniknęło z Dysku. Tylko lokalnie — pliku i tak nie ma,
+     * a tombstone blokuje ponowne wciągnięcie go przy odświeżeniu.
+     */
+    fun deleteEntry(onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            val message = runCatching {
+                ServiceLocator.drive.deleteMeeting(meetingId, alsoDrive = false)
+            }.getOrElse { it.message ?: "Nie udało się usunąć wpisu." }
+            transient.value = transient.value.copy(message = message)
+            onDeleted()
+        }
+    }
+
+    /** F05: ponowienie wysyłki bez tworzenia drugiego pliku (to samo ID). */
+    fun retryUpload() {
+        viewModelScope.launch {
+            val audio = ServiceLocator.db.fileDao().one(meetingId, FileRole.AUDIO.name) ?: return@launch
+            val path = audio.localPath
+            if (path == null) {
+                transient.value = transient.value.copy(
+                    message = "Brak lokalnej kopii do ponowienia. Nagranie jest już na Dysku."
+                )
+                return@launch
+            }
+            runCatching {
+                ServiceLocator.drive.queue.enqueueAudioUpload(meetingId, path)
+                pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
+                transient.value = transient.value.copy(message = "Wysyłka została zlecona ponownie.")
+            }.onFailure { transient.value = transient.value.copy(message = it.message) }
+        }
+    }
+
+    /**
+     * Po przypięciu lub usunięciu kopii trzeba przeładować źródło odtwarzacza: `maybeLoadPlayer`
+     * ładuje raz na spotkanie, więc bez tego karta dalej grałaby ze strumienia z Dysku.
+     */
+    private fun reloadPlayerSource() {
+        val detail = state.value.detail ?: return
+        val wasPlaying = pl.teczar.szuflada.playback.PlaybackController.isPlaying()
+        val position = pl.teczar.szuflada.playback.PlaybackController.positionMs()
+        pl.teczar.szuflada.playback.PlaybackController.release()
+        maybeLoadPlayer(detail)
+        pl.teczar.szuflada.playback.PlaybackController.seekTo(position)
+        if (wasPlaying) pl.teczar.szuflada.playback.PlaybackController.play()
+    }
+
+    fun pinAudio() {
+        viewModelScope.launch {
+            val ok = runCatching { ServiceLocator.drive.pin(meetingId) }
+                .onFailure { transient.value = transient.value.copy(message = it.message) }
+                .getOrDefault(false)
+            // Repozytorium tłumaczy odmowę w `lastMessage` — bez tego przycisk milczy.
+            RecLog.event(if (ok) "pin.ok" else "pin.fail", "id=$meetingId")
+            if (ok) reloadPlayerSource()
+            if (!ok) {
+                // Nie nadpisuj komunikatu wyjątku pustką: repozytorium nie zawsze ustawia lastMessage.
+                val info = ServiceLocator.drive.lastMessage.value
+                transient.value = transient.value.copy(
+                    message = info?.takeIf { it.isNotBlank() }
+                        ?: transient.value.message
+                        ?: "Nie udało się pobrać kopii. Spróbuj ponownie."
+                )
+            }
+        }
+    }
+
+    fun unpinAudio() {
+        viewModelScope.launch {
+            val ok = runCatching { ServiceLocator.drive.unpin(meetingId) }
+                .onFailure { transient.value = transient.value.copy(message = it.message) }
+                .getOrDefault(false)
+            RecLog.event(if (ok) "unpin.ok" else "unpin.fail", "id=$meetingId")
+            if (ok) reloadPlayerSource()
+            if (!ok) {
+                // Nie nadpisuj komunikatu wyjątku pustką: repozytorium nie zawsze ustawia lastMessage.
+                val info = ServiceLocator.drive.lastMessage.value
+                transient.value = transient.value.copy(
+                    message = info?.takeIf { it.isNotBlank() }
+                        ?: transient.value.message
+                        ?: "Nie udało się usunąć kopii. Spróbuj ponownie."
+                )
+            }
+        }
+    }
+
+    /** F09: ręczne wskazanie pliku z Dysku (ostatnio otwierane TXT). */
+    fun openTxtPicker() {
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true)
+            val files = runCatching {
+                ServiceLocator.drive.recentFiles(pl.teczar.szuflada.drive.DriveEntryKind.TXT, 20)
+            }.getOrDefault(emptyList())
+            transient.value = transient.value.copy(
+                busy = false,
+                picker = "TXT",
+                pickerFiles = files,
+                message = if (files.isEmpty()) "Brak plików TXT w ostatnio otwieranych na tym koncie." else null
+            )
+        }
+    }
+
+    fun openPdfPicker() {
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true)
+            val files = runCatching {
+                ServiceLocator.drive.recentFiles(pl.teczar.szuflada.drive.DriveEntryKind.PDF, 20)
+            }.getOrDefault(emptyList())
+            transient.value = transient.value.copy(
+                busy = false,
+                picker = "PDF",
+                pickerFiles = files,
+                message = if (files.isEmpty()) "Brak plików PDF w ostatnio otwieranych na tym koncie." else null
+            )
+        }
+    }
+
+    fun closePicker() {
+        transient.value = transient.value.copy(picker = null, pickerFiles = emptyList())
+    }
+
+    fun linkChosenFile(file: pl.teczar.szuflada.drive.DriveFile) {
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true, picker = null)
+            runCatching {
+                val role = if (file.name.endsWith(".pdf", ignoreCase = true)) {
+                    pl.teczar.szuflada.data.FileRole.PDF.name
+                } else {
+                    pl.teczar.szuflada.data.FileRole.TXT.name
+                }
+                ServiceLocator.drive.queue.enqueueLinkFile(meetingId, role, file.id, file.name)
+                pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
+                transient.value = transient.value.copy(message = "Plik ${file.name} zlecony do połączenia.")
+            }.onFailure { transient.value = transient.value.copy(message = it.message) }
+            transient.value = transient.value.copy(busy = false)
+        }
+    }
+
+    fun linkTxt() {
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true)
+            runCatching {
+                val linked = ServiceLocator.drive.autoLinkTxt(meetingId)
+                if (linked) {
+                    val count = ServiceLocator.indexer.index(meetingId, force = true)
+                    val text = when {
+                        count > 0 -> "Transkrypt dołączony. Cytaty gotowe."
+                        count == 0 -> "Transkrypt nie zawiera tekstu."
+                        else -> "Transkrypt jest na Dysku, ale nie udało się go odczytać. Spróbuj po połączeniu z siecią."
+                    }
+                    transient.value = transient.value.copy(message = text)
+                } else {
+                    transient.value = transient.value.copy(
+                        message = "Nie znaleziono jednoznacznego pliku TXT w folderze dnia."
+                    )
+                }
+            }.onFailure { transient.value = transient.value.copy(message = it.message) }
+            transient.value = transient.value.copy(busy = false)
+        }
+    }
+
+    fun linkPdf() {
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true)
+            runCatching {
+                val linked = ServiceLocator.drive.autoLinkPdf(meetingId)
+                transient.value = transient.value.copy(
+                    message = if (linked) "Notatka PDF dołączona." else "Nie znaleziono jednoznacznego PDF w folderze dnia."
+                )
+            }.onFailure { transient.value = transient.value.copy(message = it.message) }
+            transient.value = transient.value.copy(busy = false)
+        }
+    }
+
+    fun resolveConflict(useLocal: Boolean) {
+        val conflict = transient.value.conflict ?: return
+        viewModelScope.launch {
+            val chosen = if (useLocal) conflict.positionMs else (conflict.remotePositionMs ?: 0L)
+            repo.savePlayback(meetingId, chosen)
+            pl.teczar.szuflada.playback.PlaybackController.seekTo(chosen)
+            transient.value = transient.value.copy(conflict = null, positionMs = chosen)
+        }
+    }
+
+    fun applyPdfTopic(usePdfName: Boolean, fromDialog: PdfSuggestionUi? = null) {
+        // Dialog przekazuje swoją propozycję wprost. Wcześniej funkcja czytała tylko
+        // stan przejściowy i przy rozjechaniu stanów kończyła się po cichu — temat się
+        // nie zmieniał, a okno wracało.
+        val suggestion = fromDialog ?: transient.value.pdfSuggestion ?: state.value.pdfSuggestion ?: return
+        viewModelScope.launch {
+            if (usePdfName) {
+                runCatching {
+                    repo.updateTopicAndRebuild(meetingId, suggestion.proposedTopic)
+                    // To samo, co ręczna zmiana tematu: nazwy plików na Dysku muszą pójść za
+                    // tematem, inaczej drugie urządzenie nigdy się o zmianie nie dowie.
+                    ServiceLocator.drive.applyTopic(meetingId)
+                    ServiceLocator.indexer.rebuildSummary(meetingId)
+                }
+                    .onFailure {
+                        // Cichy wyjątek zostawiał okno i pusty temat — teraz użytkownik widzi powód.
+                        transient.value = transient.value.copy(
+                            message = "Nie udało się ustawić tematu z PDF: ${it.message}"
+                        )
+                    }
+                ServiceLocator.db.pdfSuggestionDao().upsert(
+                    pl.teczar.szuflada.data.PdfSuggestionEntity(
+                        meetingId = meetingId,
+                        pdfFileId = suggestion.pdfFileId,
+                        proposedTopic = suggestion.proposedTopic,
+                        decision = "USED",
+                        decidedAt = System.currentTimeMillis()
+                    )
+                )
+            } else {
+                ServiceLocator.db.pdfSuggestionDao().upsert(
+                    pl.teczar.szuflada.data.PdfSuggestionEntity(
+                        meetingId = meetingId,
+                        pdfFileId = suggestion.pdfFileId,
+                        proposedTopic = suggestion.proposedTopic,
+                        decision = "SKIPPED",
+                        decidedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            transient.value = transient.value.copy(pdfSuggestion = null)
+        }
+    }
+
+    fun dismissPdfSuggestion() { transient.value = transient.value.copy(pdfSuggestion = null) }
+
+    suspend fun downloadPdf(): java.io.File? = ServiceLocator.drive.fetchPdfLocal(meetingId)
+
+    fun dayLabel(): String {
+        val m = state.value.meeting ?: return ""
+        val zone = runCatching { ZoneId.of(m.zoneId) }.getOrDefault(ZoneId.systemDefault())
+        val formatter = DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.forLanguageTag("pl"))
+        return Instant.ofEpochMilli(m.startUtcMs).atZone(zone).toLocalDate().format(formatter)
+    }
+
+    fun hoursLabel(): String {
+        val m = state.value.meeting ?: return ""
+        val zone = runCatching { ZoneId.of(m.zoneId) }.getOrDefault(ZoneId.systemDefault())
+        val f = DateTimeFormatter.ofPattern("HH:mm")
+        return Instant.ofEpochMilli(m.startUtcMs).atZone(zone).format(f) + "–" +
+            Instant.ofEpochMilli(m.endUtcMs).atZone(zone).format(f)
+    }
+
+    fun buildSummaryNow() {
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true)
+            runCatching {
+                val detail = repo.observeDetailOnce(meetingId) ?: return@runCatching
+                val quotes = quotesOf(detail)
+                val summary = pl.teczar.szuflada.text.SummaryBuilder.build(
+                    topic = detail.meeting.topic,
+                    dateLabel = dayLabel(),
+                    hoursLabel = hoursLabel(),
+                    durationMs = detail.meeting.durationMs,
+                    quotes = quotes
+                )
+                ServiceLocator.drive.writeLocalSummary(meetingId, summary)
+            }.onFailure { transient.value = transient.value.copy(message = "Nie udało się zapisać podsumowania: ${it.message}") }
+            transient.value = transient.value.copy(busy = false)
+        }
+    }
+}

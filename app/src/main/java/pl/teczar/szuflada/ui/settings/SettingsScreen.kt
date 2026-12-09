@@ -1,0 +1,129 @@
+package pl.teczar.szuflada.ui.settings
+
+import android.app.Activity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import pl.teczar.szuflada.BuildConfig
+import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.ui.components.DividerSoft
+import pl.teczar.szuflada.ui.components.MetaText
+import pl.teczar.szuflada.ui.components.PrimaryAction
+import pl.teczar.szuflada.ui.components.SecondaryAction
+import pl.teczar.szuflada.ui.components.StatusChip
+import pl.teczar.szuflada.ui.components.ChipTone
+import pl.teczar.szuflada.ui.theme.SzufladaColors
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenFolders: () -> Unit = {}) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // Po powrocie z przeglądarki folderów nazwa biblioteki musi być aktualna.
+    LaunchedEffect(Unit) { vm.refresh() }
+
+    Scaffold(
+        containerColor = SzufladaColors.Surface,
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Wróć")
+                    }
+                },
+                title = { Text("Dysk Google i ustawienia", style = MaterialTheme.typography.titleLarge) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = SzufladaColors.Surface)
+            )
+        }
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Konto", style = MaterialTheme.typography.titleMedium)
+            when {
+                !state.configured -> {
+                    MetaText("Brak konfiguracji OAuth w tej instalacji. Dodaj clientId do oauth.properties i zbuduj ponownie.")
+                }
+                state.connected -> {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(state.email ?: "Konto Google", style = MaterialTheme.typography.bodyLarge)
+                            MetaText("Połączono")
+                        }
+                        StatusChip("Połączono", ChipTone.OK)
+                    }
+                    SecondaryAction("Rozłącz konto", { vm.disconnect() })
+                }
+                else -> {
+                    MetaText("Połącz konto, aby wysyłać nagrania i odbierać transkrypty z Dysku.")
+                    PrimaryAction("Połącz Dysk Google", { vm.connect(context as Activity) })
+                    if (state.needsReconnect) {
+                        MetaText("Wymagane ponowne połączenie: ${state.reason ?: "zgoda wygasła"}")
+                    }
+                }
+            }
+
+            DividerSoft()
+            Text("Biblioteka", style = MaterialTheme.typography.titleMedium)
+            MetaText(state.folderName ?: "Nie wybrano folderu")
+            PrimaryAction("Przeglądaj foldery", onOpenFolders, enabled = state.connected)
+            Spacer(Modifier.height(4.dp))
+            MetaText("Oba urządzenia muszą wskazać ten sam folder, aby widzieć tę samą szufladę.")
+
+            DividerSoft()
+            Text("Folder eksportu notatek (opcjonalnie)", style = MaterialTheme.typography.titleMedium)
+            MetaText(state.notesExportName ?: "Nie wskazano")
+            SecondaryAction("Wskaż folder notatek", { vm.pickNotesExportFolder(context as Activity) }, enabled = state.connected)
+
+            DividerSoft()
+            Text("Uprawnienia", style = MaterialTheme.typography.titleMedium)
+            MetaText(
+                "Aplikacja prosi o pełny dostęp do Dysku, ponieważ potrzebuje: ostatnio otwieranych plików " +
+                    "(także spoza biblioteki), przenoszenia wybranego pliku do folderu spotkania oraz zapisu " +
+                    "danych odbudowy biblioteki w prywatnej przestrzeni aplikacji. Nie wysyła treści spotkań " +
+                    "nigdzie indziej. Nagrania trafiają wyłącznie na Twoje konto Google."
+            )
+
+            DividerSoft()
+            Text("Transkrypcja", style = MaterialTheme.typography.titleMedium)
+            MetaText(
+                "Transkrypcję uruchamiasz na komputerze akcją „Transkrybuj nagranie”. Wymagany jest lokalny " +
+                    "Whisper i plik M4A pobrany przez Dysk Google dla komputerów. Aplikacja nie transkrybuje " +
+                    "i nie korzysta z modeli językowych."
+            )
+
+            DividerSoft()
+            MetaText("Wersja ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        }
+    }
+}

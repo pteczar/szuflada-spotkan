@@ -1,0 +1,321 @@
+package pl.teczar.szuflada
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.runBlocking
+import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.rec.RecordingRepository
+import pl.teczar.szuflada.ui.library.LibraryScreen
+import pl.teczar.szuflada.ui.library.LibraryViewModel
+import pl.teczar.szuflada.ui.meeting.MeetingScreen
+import pl.teczar.szuflada.ui.meeting.MeetingViewModel
+import pl.teczar.szuflada.ui.rec.RecordingScreen
+import pl.teczar.szuflada.ui.settings.FolderBrowserScreen
+import pl.teczar.szuflada.ui.settings.SettingsScreen
+import pl.teczar.szuflada.ui.settings.SettingsViewModel
+import pl.teczar.szuflada.ui.theme.SzufladaTheme
+import java.io.File
+
+sealed interface Screen {
+    data object Library : Screen
+    data class Meeting(
+        val id: String,
+        val promptTopic: Boolean = false,
+        val focusOrdinal: Int? = null
+    ) : Screen
+    data object Settings : Screen
+    data object FolderBrowser : Screen
+    data object Recording : Screen
+}
+
+class MainActivity : ComponentActivity() {
+
+    private var screen by mutableStateOf<Screen>(Screen.Library)
+    /** Odmowa mikrofonu: pokazujemy powód i skrót do ustawień, zamiast milczeć. */
+    private var micDenied by mutableStateOf(false)
+
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording() else micDenied = true
+    }
+
+    private val notificationsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ServiceLocator.init(this)
+        requestNotificationsIfNeeded()
+        if (!ServiceLocator.drive.handleOAuthRedirect(intent?.data)) {
+            handleIntent(intent)
+        }
+        observeCompletedRecordings()
+
+        setContent {
+            SzufladaTheme {
+                AppRoot(
+                    activity = this,
+                    screen = screen,
+                    onNavigate = { screen = it },
+                    onRequestMic = { requestMicAndStart() },
+                    onRecordStart = { startRecording() },
+                    onRecordStop = {
+                        val expected = RecordingRepository.lastCompletedMeetingId.value
+                        RecordingRepository.stop(this)
+                        screen = Screen.Library
+                        openMeetingWhenFinished(expected)
+                    }
+                )
+                if (micDenied) {
+                    AlertDialog(
+                        onDismissRequest = { micDenied = false },
+                        title = { Text("Bez mikrofonu nie nagrasz spotkania") },
+                        text = { Text("Aplikacja potrzebuje dostępu do mikrofonu. Włącz go w ustawieniach systemowych i wróć tutaj.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                micDenied = false
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", packageName, null)
+                                    )
+                                )
+                            }) { Text("Otwórz ustawienia") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { micDenied = false }) { Text("Zamknij") }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (ServiceLocator.drive.handleOAuthRedirect(intent.data)) return
+        handleIntent(intent)
+    }
+
+    @Deprecated("Wynik zgody Google z Custom Tabs")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        ServiceLocator.drive.handleOAuthResult(requestCode, resultCode, data)
+    }
+
+    /**
+     * Po Stop nagranie musi trafić do kolejki wysyłki niezależnie od tego,
+     * czy użytkownik nadał temat. Kolejka jest trwała, więc restart nie gubi pliku.
+     */
+    private fun observeCompletedRecordings() {
+        lifecycleScope.launch {
+            RecordingRepository.lastCompletedMeetingId
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { meetingId -> enqueueAudioUpload(meetingId) }
+        }
+    }
+
+    private suspend fun enqueueAudioUpload(meetingId: String) {
+        val audio = ServiceLocator.db.fileDao().one(meetingId, "AUDIO") ?: return
+        val path = audio.localPath ?: return
+        runCatching {
+            ServiceLocator.drive.queue.enqueueAudioUpload(meetingId, path)
+            pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(this@MainActivity)
+        }
+    }
+
+    private fun requestNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notificationsPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    private fun requestMicAndStart() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startRecording()
+        } else {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun startRecording() {
+        val result = RecordingRepository.start(this)
+        if (result.ok) {
+            screen = Screen.Recording
+        } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            micDenied = true
+        }
+    }
+
+    /**
+     * Czeka na identyfikator nowo zakończonego nagrania, a nie „najnowszy rekord w bazie”.
+     * Poprzednia wersja przy drugim nagraniu otwierała kartę starszego spotkania,
+     * bo zapis do bazy jeszcze się nie wykonał, a stary rekord już istniał.
+     */
+    private fun openMeetingWhenFinished(previousId: String?) {
+        lifecycleScope.launch {
+            val meetingId: String? = withTimeoutOrNull(12_000) {
+                while (true) {
+                    val current = RecordingRepository.lastCompletedMeetingId.value
+                    if (current != null && current != previousId) return@withTimeoutOrNull current
+                    delay(200)
+                }
+                @Suppress("UNREACHABLE_CODE")
+                null
+            }
+            if (meetingId != null) {
+                screen = Screen.Meeting(meetingId, promptTopic = true)
+            }
+        }
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+        // Powiadomienie „Dodaj temat” otwiera pytanie o temat dla gotowego nagrania.
+        val topicMeetingId = intent.getStringExtra(pl.teczar.szuflada.rec.RecordingIntents.EXTRA_MEETING_ID)
+        if (topicMeetingId != null &&
+            intent.getBooleanExtra(pl.teczar.szuflada.rec.RecordingIntents.EXTRA_OPEN_TOPIC_PROMPT, false)
+        ) {
+            screen = Screen.Meeting(topicMeetingId, promptTopic = true)
+            return
+        }
+        val shared: Uri? = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
+        }
+        val uri: Uri = shared ?: return
+        if (intent.action == Intent.ACTION_SEND && intent.type?.contains("pdf") != true) return
+        Thread {
+            runCatching {
+                val name = queryDisplayName(uri) ?: "notatka.pdf"
+                val dir = File(filesDir, "import").apply { mkdirs() }
+                val target = File(dir, "pdf-${System.currentTimeMillis()}.pdf")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { out -> input.copyTo(out) }
+                }
+                runBlocking {
+                    ServiceLocator.db.pendingImportDao().insert(
+                        pl.teczar.szuflada.data.PendingImportEntity(
+                            meetingId = null,
+                            localPath = target.absolutePath,
+                            displayName = name,
+                            mimeType = "application/pdf",
+                            createdAt = System.currentTimeMillis(),
+                            state = "WAITING",
+                            lastError = null
+                        )
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
+}
+
+@Composable
+private fun AppRoot(
+    activity: MainActivity,
+    screen: Screen,
+    onNavigate: (Screen) -> Unit,
+    onRequestMic: () -> Unit,
+    onRecordStart: () -> Unit,
+    onRecordStop: () -> Unit
+) {
+    val recording by RecordingRepository.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(recording.error) {
+        // Błąd mikrofonu wraca do szuflady z widocznym komunikatem.
+    }
+
+    when (val s = screen) {
+        Screen.Library -> {
+            val vm: LibraryViewModel = viewModel(factory = appFactory(activity) { LibraryViewModel(it) })
+            LibraryScreen(
+                vm = vm,
+                recording = recording,
+                onOpenMeeting = { onNavigate(Screen.Meeting(it)) },
+                onOpenHit = { meetingId, ordinal -> onNavigate(Screen.Meeting(meetingId, focusOrdinal = ordinal)) },
+                onOpenSettings = { onNavigate(Screen.Settings) },
+                onStartRecording = onRequestMic,
+                onStopRecording = onRecordStop,
+                onOpenRecording = { onNavigate(Screen.Recording) }
+            )
+        }
+        is Screen.Meeting -> {
+            val vm: MeetingViewModel = viewModel(
+                key = "meeting-${s.id}",
+                factory = appFactory(activity) { MeetingViewModel(it, s.id) }
+            )
+            MeetingScreen(
+                vm = vm,
+                onBack = { onNavigate(Screen.Library) },
+                promptTopic = s.promptTopic,
+                focusOrdinal = s.focusOrdinal
+            )
+        }
+        Screen.Settings -> {
+            val vm: SettingsViewModel = viewModel(factory = appFactory(activity) { SettingsViewModel(it) })
+            SettingsScreen(
+                vm = vm,
+                onBack = { onNavigate(Screen.Library) },
+                onOpenFolders = { onNavigate(Screen.FolderBrowser) }
+            )
+        }
+        Screen.FolderBrowser -> FolderBrowserScreen(
+            onBack = { onNavigate(Screen.Settings) },
+            onDone = { onNavigate(Screen.Settings) }
+        )
+        Screen.Recording -> RecordingScreen(
+            state = recording,
+            onBack = { onNavigate(Screen.Library) },
+            onStop = onRecordStop
+        )
+    }
+}
+
+private fun <T : ViewModel> appFactory(
+    activity: ComponentActivity,
+    create: (android.app.Application) -> T
+): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <VM : ViewModel> create(modelClass: Class<VM>): VM =
+        create(activity.application) as VM
+}

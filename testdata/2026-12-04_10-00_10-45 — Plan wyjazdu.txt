@@ -1,0 +1,10 @@
+[00:00:02.100] Dzień dobry, zacznijmy od planu wyjazdu.
+[00:00:12.500] Ustalmy godzinę powrotu.
+[00:00:25.000] Jedziemy w sobotę pierwszym pociągiem, żeby mieć na miejscu cały dzień.
+[00:01:40.250] W sobotę rano będziemy już na miejscu. Co chcemy wtedy zobaczyć?
+[00:02:18.400] Zacznijmy od spaceru nad jezioro. Po drodze możemy zatrzymać się na śniadanie.
+[00:02:49.900] Dobrze. Zapiszę trasę i sprawdzę godziny powrotnego pociągu.
+[00:03:30.000] Powrotny pociąg mamy o osiemnastej, bilety kupię jeszcze dzisiaj.
+[00:04:05.750] Kto rezerwuje nocleg?
+[00:04:12.000] Nocleg rezerwuję ja, potwierdzenie wyślę do piątku.
+[00:04:30.500] Dziękuję, do zobaczenia w sobotę.

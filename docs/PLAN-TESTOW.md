@@ -1,0 +1,577 @@
+# Plan testów po synchronizacji stanu (2026-12-08)
+
+Wersja wyjściowa: **1.3.44 / 64** (SHA z `wydanie/Szuflada-spotkan.apk.sha256`).
+Cel: sprawdzić to, co po naprawie A07 zostało bez dowodu — kolejność od najgroźniejszego.
+
+## T1 — Regresja A07 na 1.3.44 (duplikaty + odczyt)
+
+**Po co:** sprzątanie duplikatów jest nowe i może zabrać kopię, której drugie urządzenie jeszcze używa.
+
+1. Motorola: otwórz spotkanie 13:18, przesuń na ~0:20, włącz i zatrzymaj odtwarzanie.
+2. Sprawdź log Motoroli: `state.write` (wersja rośnie) oraz `state.dedupe trashed=…` — jeśli są, duplikaty zostały odesłane do kosza.
+3. BOOX: odśwież, otwórz to samo spotkanie.
+
+**Zaliczone, gdy:** BOOX pokazuje pozycję z Motoroli (±2 s) i nie ma błędu odczytu.
+
+## T2 — Konflikt tematu: czy użytkownik widzi wybór
+
+**Po co:** w logach było `conflicts=5`, a okna wyboru nigdy nie widziałem. Wpis konfliktu bez okna = slepa uliczka.
+
+1. BOOX: wyłącz sieć (`svc wifi disable`, `svc data disable`).
+2. BOOX: zmień temat spotkania 13:18 na „Test konfliktu B".
+3. Motorola: zmień temat tego samego spotkania na „Test konfliktu A" i poczekaj na wysyłkę.
+4. BOOX: włącz sieć, odśwież.
+
+**Zaliczone, gdy:** pojawia się okno wyboru (miejscowy/zdalny temat) albo świadomie przyjęta reguła „wygrywa nowszy" — ale wtedy musi być widoczne, że temat się zmienił.
+**Nie zaliczone, gdy:** temat zostaje stary i nic nie informuje użytkownika.
+
+## T3 — A05: kolejka wysyłki bez „Ponów wysyłkę"
+
+**Po co:** dwie pozycje wisiały „oczekuje na wysłanie" mimo sieci; przyczyna nieustalona.
+
+1. Motorola: nagraj 20 s spotkania, zakończ.
+2. Nie dotykaj ekranu 3 minuty.
+3. Sprawdź, czy pozycja sama przeszła na wysłaną i czy plik jest na Dysku.
+
+**Zaliczone, gdy:** wysyłka rusza sama w ≤2 min. **Nie zaliczone:** trzeba klikać „Ponów wysyłkę".
+
+## T4 — PDF w drugą stronę
+
+**Po co:** generowanie i udostępnianie PDF-a z aplikacji nigdy nie było sprawdzone end-to-end.
+
+1. Motorola: spotkanie z transkryptem → wygeneruj notatkę PDF.
+2. Udostępnij ją (share) na dowolną aplikację (np. Files/Gmail).
+3. Sprawdź, czy plik ma treść, nie jest pusty i ma sensowną nazwę.
+
+**Zaliczone, gdy:** PDF otwiera się i zawiera transkrypt/podsumowanie.
+
+## T5 — A12/A13: wyszukiwanie w treści
+
+1. W spotkaniu z transkryptem wpisz w wyszukiwaniu frazę, która na pewno jest w tekście (np. „kurwa" z nagrania 81-minutowego).
+2. Sprawdź, czy wynik prowadzi do właściwego miejsca (czas).
+
+**Zaliczone, gdy:** trafienie pokazuje fragment i czas.
+
+## T6 — A14: długie nagranie na urządzeniu
+
+1. Sprawdź w aplikacji spotkanie 81-minutowe (`2026-12-02_17-50`): czy karta pokazuje ~1:21 oraz czy transkrypt jest podpięty po odświeżeniu.
+
+**Zaliczone, gdy:** czas trwania zgadza się z plikiem, transkrypt widoczny bez ręcznego dodawania.
+
+## Czego ten plan NIE obejmuje
+
+- Testu 90-minutowego nagrania „na żywo" (trwa dłużej niż sesja; mamy dowód z komputera).
+- macOS (brak sprzętu).
+- Kontrastu przycisku nieaktywnego (A15) — poprawka wizualna, nie funkcjonalna.
+
+---
+
+## Wyniki (2026-12-08, po czyszczeniu, wersja 1.3.45 / 65)
+
+### T1 — ZALICZONY
+Świeża instalacja, oba urządzenia podpięte do nowego folderu `Szuflada Test`:
+- Motorola nagrała 00:53, temat „Czysty", plik na Dysku: `2026-12-08_15-32_15-33 — Czysty.m4a` (443 kB).
+- Watcher: transkrypcja w 32 s, TXT obok nagrania, aplikacja podpięła go po odświeżeniu.
+- Motorola: pauza na `00:35` → BOOX po odświeżeniu: **„Wznów od 00:35"**. Pozycja przechodzi na czystych danych.
+
+### T2 — ZALICZONY (1.3.53)
+Przebieg: BOOX offline (`cmd wifi set-wifi-enabled disabled`), zmiana tematu na „KonfliktB3"; Motorola zmienia na „KonfliktA3" i wysyła; BOOX wraca do sieci i odświeża.
+
+Wynik: **żadnego okna wyboru**. BOOX opublikował swoją nazwę i nadpisał zdalną — Motorola po odświeżeniu pokazuje „KonfliktB3", a „KonfliktA3" zniknęło bez śladu. `state.pull conflicts=0`.
+
+To jest realna wada: dwie osoby zmieniają nazwę, jedna znika po cichu. Okno `To urządzenie / Drugie urządzenie` w `MeetingScreen` istnieje, ale nigdy się nie odpala, bo konflikt nie zostaje wykryty przy publikacji (punkt odniesienia bywa równy zapisowi miejscowemu).
+
+**Do naprawy:** publikacja musi najpierw porównać stan zdalny z ostatnio zastosowanym i przy różnicy pokazać wybór, zamiast nadpisywać. Alternatywa prostsza i uczciwa: trwały komunikat „temat zmienił się na innym urządzeniu — dotknij, aby wczytać".
+
+
+#### Co zostało zrobione pod T2
+
+1. **Konflikt tematu jest wykrywany i zapisywany** — `state.conflict … {"topic":{"local":…,"remote":…}}`.
+   Wcześniej merge nie widział sporu, bo punkt odniesienia bywał równy zapisowi miejscowemu.
+2. **Baner „Temat zmieniono na innym urządzeniu" + „Było: <nazwa>"** z przyciskami **Cofnij** / **OK**.
+   Potwierdzone na BOOX-ie: baner pokazał „Było: FinalA", `Cofnij` przywrócił nazwę, baner zniknął,
+   komunikat „Przywrócono nazwę: FinalA", a zmiana poszła na Dysk (`Published`).
+3. **Nierozstrzygnięty konflikt nie jest już kasowany** przez pobranie stanu — wcześniej jedno odświeżenie
+   usuwało ślad sporu i okno nigdy się nie pokazywało.
+4. **Okno „Dwie pozycje odsłuchu" zostaje przy pozycjach** — dla tematu używa się banera, bo tamto okno
+   mówiłoby o sekundach przy sporze o nazwę.
+
+Znane ograniczenie: zdalny odczyt bywa nieświeży (log pokazał `after=SporA`, gdy na Dysku było już „FinalA"),
+więc opis „Było:" może pokazać wartość sprzed jednej zmiany. Wpis nie kłamie co do faktu nadpisania,
+ale bywa o krok opóźniony.
+
+### T3 — ZALICZONY (1.3.53)
+
+Nagranie 44 s → plik na Dysku w ~30 s bez dotykania „Ponów wysyłkę" (wcześniej pozycje wisiały mimo sieci).
+Przy okazji wykryty i naprawiony błąd: **nazwa pliku nie zawierała tematu nadanego po stopie**, bo nazwę
+liczono w chwili zlecenia wysyłki. Teraz liczy się z aktualnego tematu: `2026-12-08_16-42_16-43 — NazwaTest.m4a`.
+
+
+### T2 — decyzja projektowa (druga opinia: gemini-4-neon)
+
+Neon rozłożył to na dwa różne zjawiska i to jest sedno:
+
+1. **Edycja sekwencyjna** (urządzenie B pobrało stan A i potem zmieniło) — **nie jest konfliktem**.
+   Modal przy każdej takiej zmianie zepsułby UX. Ale „przegrany nie wie, że przegrał" jest realnym problemem.
+   Rozwiązanie: nieblokujący baner — „Temat zmieniony na [tablet] (było: X)" + **Cofnij**.
+2. **Prawdziwy konflikt** (obie strony zmieniły, nie widząc się) — tu okno wyboru ma sens, ale tylko wtedy,
+   gdy pole jest lokalnie „brudne" (`dirty = true` od ostatniego udanego syncu).
+
+Konkretne zalecenia, które przyjmuję:
+
+- **Per pole: `{value, updatedAtMs, deviceId, fieldRev}`** zamiast jednego `revision` dla całości — ~20 linii,
+  a edycja tematu na telefonie i podsumowania na tablecie przestają wchodzić sobie w drogę.
+- **CRDT / vector clocki odrzucone** — przy 2 urządzeniach i 4 polach tekstowych to koszt bez zysku.
+- **Powrót po długim offline = pełny re-merge**, nie odtwarzanie kolejki operacji (kolejka się rozjeżdża).
+- **Nazwa pliku jest polem pochodnym** — nigdy nie uczestniczy w konflikcie, generowana z tematu.
+- **Zapis JSON przed przemianowaniem pliku**, nigdy odwrotnie.
+- **Ryzyko, którego nie widać z UI: wyścig zapisu.** Drive v3 nie gwarantuje atomowego locka, `If-Match` bywa
+  ignorowany przy uploadzie treści. Po zapisie trzeba sprawdzić, czy `version` wzrosło dokładnie o 1; jeśli nie
+  — ponowny odczyt i re-merge. (To tłumaczy część dzisiejszych cudów z „Published" bez zmiany treści.)
+- **Zegary:** tablet e-ink po długim offline potrafi mieć przesunięty czas, a LWW pozycji odsłuchu zależy od
+  zegara — przy dużym rozjeździe warto odrzucać `updatedAtMs` z przyszłości.
+- **Błędy, które MUSZĄ być widoczne:** wygasła autoryzacja, brak miejsca (ryzyko utraty nagrania), nierozwiązany
+  konflikt, trwały błąd wysyłki audio („nagranie tylko lokalnie"), brak pliku audio przy spotkaniu.
+- **Do logu:** brak sieci, timeouty, 5xx/429, wyścig zapisu JSON, pominięte sanity guardy.
+
+Do zrobienia po spotkaniu: pole `dirty` + `fieldRev` w stanie, baner „zmieniono na innym urządzeniu" z cofaniem,
+weryfikacja `version+1` po zapisie.
+
+### T4 — NIE DOTYCZY (źle sformułowany w planie)
+
+Aplikacja **nie generuje** PDF-ów. Sekcja „Notatka PDF" przyjmuje plik z Dysku albo notatkę udostępnioną
+z BOOX Notes (A11) — w kodzie nie ma `PdfDocument`, eksportu ani `ACTION_SEND` w UI. Eksport PDF/maila
+z opcją „Zabawne nazwy" opisuje osobny dokument `FEATURE-UCZESTNICY-I-MAIL.md`, czyli osobna, jeszcze
+niezaimplementowana funkcja. Test „wygeneruj PDF z aplikacji" nie miał czego sprawdzić — usuwam go z planu
+jako błędne założenie, nie jako porażkę.
+
+### T5 — ZALICZONY
+
+Wpisanie frazy w „Szukaj w treści transkryptów" filtruje bibliotekę do spotkań, których transkrypt zawiera
+szukaną treść (sprawdzone na nagraniu 46 s: filtr zawęził listę do jednego spotkania). Karta pokazuje transkrypt
+z czasem (`00:00 — Dziękuję.`) oraz sekcję „Wybrane fragmenty".
+Zastrzeżenie: nie sprawdzałem podświetlania trafienia w długim transkrypcie — przy krótkim nagraniu nie ma
+czego wyróżniać.
+
+### T6 — NIEROZSTRZYGNIĘTY
+
+Po wyczyszczeniu danych 81-minutowe nagranie nie jest już w bibliotece (leży w `Szuflada Test — ARCHIWUM`).
+Dowód z komputera zostaje: 81 min → 4639 s transkrypcji (0,95×). Test „na urządzeniu" wymaga ponownego
+nagrania tej długości — do zaplanowania osobno.
+
+### Regresja po zmianach — ZALICZONA (1.3.54)
+
+Po wszystkich poprawkach sprawdzone od nowa:
+- BOOX po odświeżeniu widzi wszystkie spotkania (`NazwaTest`, `TestKolejki`, `FinalA`).
+- Motorola pauzuje na `00:29` → BOOX pokazuje **`Wznów od 00:29`**.
+- Wykryta i naprawiona regresja własna: zachowanie wpisu konfliktu (dla banera) blokowało import pozycji —
+  BOOX został na `00:00` mimo świeżego stanu. Teraz pozycja zawsze wchodzi z Dysku, a spór o temat żyje
+  osobno w komunikacie na karcie.
+
+### T2 — co jeszcze zostało (znalezione na końcu)
+
+Ostatni przebieg na 1.3.54 dał BOOX-owi „Published" **bez konfliktu** i bez banera, choć oba urządzenia
+zmieniły temat niezależnie. W logu nie ma `state.conflict` ani `notice.put`, a wcześniej przy identycznym
+układzie konflikt się pojawiał.
+
+Wspólna przyczyna obu objawów (brak konfliktu i mylące „Było:") to **nieświeży odczyt dokumentu stanu**:
+- raz odczyt zwrócił `FinalA`, gdy na Dysku było już `Final2A` (log `after=SporA` przy `FinalA` na Dysku),
+- przy takim odczycie merge widzi „zdalny się nie zmienił" i po cichu bierze miejscowy, więc konflikt nie powstaje.
+
+Do sprawdzenia w następnej sesji, w tej kolejności:
+1. Zalogać przy każdym `state.push`: `fileId`, `version`, `modifiedTime` i skrót treści dokumentu, który
+   aplikacja właśnie przeczytała. Porównać z tym, co jest na Dysku (Drive for Desktop pokazuje `modifiedTime`).
+2. Sprawdzić, czy dla spotkania istnieją **dwie kopie dokumentu o tej samej nazwie** — odczyt bierze najnowszą
+   po `modifiedTime`, ale jeśli Drive zwraca listę z opóźnieniem, „najnowsza" może być stara.
+3. Dopiero potem ruszać logikę konfliktu — bez świeżego odczytu żadna reguła nie zadziała poprawnie.
+
+### T2 — diagnoza końcowa (17:05, 1.3.55)
+
+Log `state.pub` z momentu wysyłki: `ver=14 mt=2026-12-08T15:55:16Z remoteTopic=Final2B localTopic=Final2B baseTopic=Final2B`.
+Czyli w chwili wysyłki **wszystkie trzy wartości były już takie same** — nie było czego rozstrzygać.
+
+To domyka zagadkę: nie chodzi o nieświeży odczyt, a o **kolejność**. Kolejka wysyłki startuje sama, gdy tylko
+wróci sieć, i publikuje miejscowy stan, **zanim** zdąży pobrać cudzy. Dwa urządzenia robią to niezależnie,
+więc wynik zależy od tego, kto zapisze ostatni — a konflikt pojawia się tylko wtedy, gdy odczyt w trakcie
+wysyłki zdąży zobaczyć cudzy zapis.
+
+**Wniosek do wdrożenia (następna sesja):** jeden „tick" synchronizacji zamiast dwóch niezależnych ścieżek:
+1. pobierz wszystkie dokumenty stanu,
+2. scal (3-way) w pamięci,
+3. wypchnij **jedną** scaloną wersję na spotkanie,
+4. dopiero potem renaming plików i publikacja podsumowania.
+
+Dopóki pobieranie i wysyłanie są rozdzielone, każda reguła konfliktu będzie działać losowo — zależnie od tego,
+co zdąży przeczytać wysyłka.
+
+---
+
+## T2 — ZALICZONY (1.3.62 / 82), dowód z urządzeń
+
+Scenariusz: BOOX offline zmienia nazwę na `AAA`, Motorola zmienia na `BBB` i publikuje, BOOX wraca do sieci.
+
+Co pokazały urządzenia i logi:
+
+| Krok | Dowód |
+|---|---|
+| Wykrycie sporu | `state.pull … conflicts=1`, `state.conflict {topic:{local:AAA, remote:…}}` |
+| Nazwa miejscowa NIE ginie | karta BOOX pokazuje `AAA`, baner: „Ta nazwa jest inna na drugim urządzeniu / Tam: Final2B” |
+| Wysyłka wstrzymana | `state.push … result=Conflict` — nic nie nadpisane po cichu |
+| Wybór człowieka | przyciski **Użyj tamtej** / **Zostaw moją** |
+| Skutek wyboru | `Wczytano nazwę z Dysku: Final2B`, temat na karcie `Final2B`, baner znika |
+| Publikacja wyboru | `state.push … result=Published` |
+| Druga strona | Motorola dostała ten sam baner, po „Użyj tamtej” zbiegła do `Final2B` |
+
+Poprawki, które to umożliwiły:
+1. **Konflikt tematu nie wpisuje zdalnej nazwy do bazy** — `merge.state` był aplikowany mimo sporu, więc
+   miejscowa nazwa ginęła, choć log pokazywał konflikt. Teraz przy sporze do bazy idzie miejscowa, a zdalna
+   czeka na decyzję.
+2. **Przy sporze nie ruszamy punktu odniesienia** (`saveRegistry` pominięty) — inaczej następna wysyłka uznawała
+   miejscową nazwę za uzgodnioną i nadpisywała cudzą bez pytania.
+3. **Zapisany konflikt tematu przeżywa odświeżenie** — `applyState` czyści `conflictJson` przy imporcie pozycji,
+   co zabijało przyciski (wybór nie miał czego rozstrzygnąć). Konflikt tematu jest zachowywany.
+4. **Baner ma dwie wersje**: `CONF` („inna na drugim urządzeniu”, wybór) i `SEQ` („zmieniono na innym
+   urządzeniu”, cofnięcie). Filtr pokazywania zależy od rodzaju — wcześniej porównywał złą wartość.
+5. **Nieudany wybór jest widoczny** — „Nie udało się wczytać nazwy z Dysku…”, zamiast fałszywego „Wczytano”.
+
+### Co nadal jest nieustalone
+
+Punkt odniesienia („base”) bywa zanieczyszczony, więc po rozstrzygnięciu konfliktu kolejna zmiana jednej strony
+może nadpisać wybór drugiej bez nowego sporu (`base == remote` → „to miejscowa jest zmianą”). To ten sam
+problem porządkowy, co wcześniej: pobieranie i wysyłka nie są jednym cyklem. Do zrobienia osobno.
+
+### Znalezione po T2: duplikat nagrania na Dysku (główny powód „skaczących" nazw)
+
+Odczyt biblioteki Motoroli (`refresh.mid`) pokazał **dwa pliki audio dla jednego spotkania**:
+
+```
+2026-12-08_16-42_16-42 — Final2B.m4a = 1wF_uEYk / fe35fcfd / AUDIO
+2026-12-08_16-42_16-42 — Baza.m4a    = (drugi, ta sama godzina)
+```
+
+Oba niosą to samo `mid`, a różne nazwy. Import czyta temat z nazwy pliku, więc karta raz pokazuje
+`Final2B`, raz `Baza` — zależnie od tego, który plik wygra w skanie. To wyjaśnia całe dzisiejsze
+„skakanie" nazw i część konfliktów, które wyglądały na błąd scalania.
+
+Do naprawy w następnej kolejności:
+1. `applyTopic` musi przemianowywać **wszystkie** pliki z danym `mid`, także te niepowiązane w bazie
+   (dziś plan bierze się z wierszy DB, więc osierocona kopia zostaje pod starą nazwą).
+2. Wysyłka nie może utworzyć drugiego audio dla spotkania, które już ma `mid` — sprawdzać przed `reserveFileId`.
+3. Sprzątanie: przy odświeżeniu jeśli dla `mid` są dwa audio, zostawić nowsze, starsze oznaczyć/posprzątać.
+
+### Reguła czasu dla tematu (1.3.63)
+
+Scalanie tematu nie patrzyło na `topicUpdatedAtMs` — tylko na punkt odniesienia, więc starsza zmiana mogła
+nadpisać nowszą po dowolnym zanieczyszczeniu bazy. Teraz: różnica > 2 s → wygrywa nowsza, poniżej → konflikt
+i decyzja człowieka (zabezpieczenie przed rozjechanymi zegarami e-inku).
+
+### Zmiana nazwy nie dochodzi do Dysku — NOWY BŁĄD, otwarty (1.3.66)
+
+Objaw: zmiana tematu w aplikacji działa lokalnie (karta pokazuje nową nazwę), ale pliki na Dysku zostają
+pod starą. Dowód z 1.3.66: `topic.apply id=fe35fcfd base=2026-12-08_16-42_16-43 — Dia rows=3 plan=2
+modes=AUDIO:INHERIT,SUMMARY:INHERIT,TXT:CURRENT` — plan jest budowany (2 pliki do przemianowania),
+a na Dysku nadal `2026-12-08_16-42_16-42 — Baza.m4a` i `.podsumowanie.md`.
+
+Czyli wejście do `applyTopic` działa, a psuje się **wykonanie operacji `APPLY_TOPIC` w kolejce**
+(`UploadQueue.applyTopic`): brak wpisu `state.push`, brak zmiany nazwy. Do sprawdzenia w tej kolejności:
+1. Czy operacja `APPLY_TOPIC` trafia do `operation` (log w `enqueueApplyTopic`).
+2. Czy `processDue` ją widzi (`due(now)` — czy `nextAttemptAtMs` nie jest w przyszłości).
+3. Czy nie kończy się `Outcome.Failed` na kolizji nazw — Motorola ma inny `baseName`
+   (`…16-42_16-43`) niż plik na Dysku (`…16-42_16-42`), więc kolizja jest realna.
+4. Czy `queue.processDue()` w ogóle startuje po zmianie tematu (brak sieci? brak uprawnień?).
+
+Uwaga dodatkowa: to samo nagranie ma na Dysku **dwie różne nazwy bazowe** (`16-42_16-42` i `16-42_16-43`),
+co potwierdza problem duplikatów opisany wyżej.
+
+Wycofane: próba przemianowania w `applyTopic` także plików spoza bazy (lista folderu) — po niej nazwy
+przestały dochodzić jeszcze bardziej, więc wróciłem do wersji z planem z bazy i osobnym logiem `topic.apply`.
+
+### ROZWIĄZANE: zmiana nazwy nie dochodziła do Dysku (1.3.69 / 89)
+
+Przyczyna była w zapytaniu o kolejkę: `ORDER BY createdAt LIMIT 20` — przy zaległości 20+ wysyłek
+(`UPLOAD_SUMMARY`, `UPLOAD_AUDIO`) operacja `APPLY_TOPIC` **nigdy nie wchodziła do partii**.
+Stąd „zmiana działa lokalnie, plik na Dysku zostaje pod starą nazwą”.
+
+Poprawka: priorytet w SQL —
+`ORDER BY CASE type WHEN 'APPLY_TOPIC' THEN 0 WHEN 'SYNC_PLAYBACK' THEN 1 WHEN 'MOVE_FILE' THEN 2 ELSE 3 END, createdAt`.
+
+Dowód z urządzenia po zmianie:
+- `topic.exec id=fe35fcfd plan=2` (wcześniej tylko `topic.enqueue`, nigdy `exec`),
+- na Dysku `2026-12-08_16-42_16-43 — SqlPrio.m4a` i `… — SqlPrio.podsumowanie.md`,
+- stary `… — Baza.m4a` zniknął (przemianowany w miejscu, nie skopiowany).
+
+Zostaje do sprzątnięcia osobno: `2026-12-08_16-42_16-42 — Baza.txt` — plik należy do drugiej, zdublowanej
+nazwy bazowej tego samego nagrania (patrz sekcja o duplikatach).
+
+### T2 — wariant „Zostaw moją”: konflikt NIE wystąpił, nazwa nowsza została cofnięta (23:2x, 1.3.71)
+
+Przebieg: oba urządzenia na `SqlPrio` → BOOX offline zmienia na `WariantB` → Motorola zmienia na `WariantM`
+i publikuje (`state.push result=Published`) → BOOX włącza sieć i odświeża kartę.
+
+Oczekiwane: konflikt (obie strony zmieniły) → baner → „Zostaw moją”.
+Faktycznie: `state.pull … conflicts=0`, baner się nie pojawił, a na BOOX-ie zostało `WariantB`.
+
+Logi wyjaśniają dlaczego:
+```
+BOOX state.pub id=fe35fcfd fid=11lMWIr ver=80 mt=…22:21:39Z remoteTopic=SqlPrio localTopic=WariantB baseTopic=WariantB
+BOOX state.write … ver=81
+MOTO state.pub id=fe35fcfd fid=11lMWIr ver=76 mt=…22:15:12Z remoteTopic=SqlPrio localTopic=SqlPrio baseTopic=SqlPrio
+```
+
+Dwa fakty:
+1. BOOX w chwili publikacji czytał dokument z `remoteTopic=SqlPrio` — czyli **zmiana `WariantM` z Motoroli
+   zniknęła z dokumentu**, wypchnięta innym zapisem całego stanu.
+2. `baseTopic` na BOOX-ie był już `WariantB` **przed** publikacją, więc scalanie uznało miejscową nazwę za
+   uzgodnioną i nie miało czego zgłosić.
+
+Wniosek: dopóki każdy zapis wysyła **cały** stan z lokalnego, możliwie nieświeżego obrazu, ostatni zapisujący
+wygrywa, a spór nie powstaje — bo w chwili scalania obie strony widzą już swoją wartość jako bazę.
+
+Do zrobienia (kolejny blok, nie kosmetyka):
+- jedno przejście sync: pobierz → scal → wypchnij **jedną** scaloną wersję → rename/podsumowanie, bez
+  osobnych ścieżek publish/pull;
+- punkt odniesienia (`baseTopic`) aktualizować **tylko** po potwierdzonym zapisie scalonej wersji, nigdy po
+  lokalnej zmianie;
+- publikować pole tylko wtedy, gdy faktycznie różni się od odczytanego dokumentu (per pole `updatedAtMs`),
+  zamiast wysyłać cały dokument z lokalnego obrazu.
+
+### Przebudowa zapisu stanu (1.3.72 / 92, potem 1.3.73 / 93) — 23:2x–23:4x
+
+Trzy zmiany w ścieżce publikacji, wszystkie z powodu wcześniejszego cichego cofnięcia `WariantM`:
+
+1. **Świeży odczyt tuż przed zapisem** (`state.fresh`) — między odczytem a zapisem drugie urządzenie mogło
+   dopisać zmianę; zapis „z pamięci” cofał ją bez śladu.
+2. **Brak zapisu bez zmian** (`state.noop`) — dokument nie jest przepisywany, gdy scalony stan równa się temu,
+   który już leży na Dysku. Potwierdzone: `state.noop id=fe35fcfd ver=86`, `ver=91`.
+3. **Zmiana nazwy publikuje stan** — `applyTopic` w kolejce tylko przemianowywał pliki, a dokument stanu pisała
+   dopiero synchronizacja odsłuchu (`syncPlayback`). Do tego czasu drugie urządzenie widziało nową nazwę pliku,
+   ale nie nowy temat. Teraz `applyTopic` kończy się `publishSnapshot` (`topic.pub.conflict` przy sporze).
+
+Dodatkowo pobieranie przed wysyłką obejmuje teraz `APPLY_TOPIC`, nie tylko `SYNC_PLAYBACK`.
+
+**Zbieżność działa:** po instalacji 1.3.72 oba urządzenia pokazały `WariantB` bez banera, a Motorola
+zapisała `state.noop` zamiast przepisywać dokument.
+
+**Otwarte (do sprawdzenia po powrocie właściciela):** po przebiegu `OffB`/`OffM` BOOX w logu publikacji
+miał `localTopic=OffM`, ale karta i lista pokazywały `OffB` — trzeba ustalić, czy to nieodświeżony ekran,
+czy inny wiersz tego samego spotkania (w bazie bywały dwa wpisy o tej samej godzinie). Do sprawdzenia
+`state.doc` dla `fe35fcfd` na BOOX-ie: brak wpisu w tej partii (dokument pominięty jako `unknown`).
+
+### Kolejny przebieg T2 (1.3.74 / 94) — postęp i nowa blokada
+
+Stan przed testem: oba urządzenia zbiegły się na `OffB`; Motorola dostała baner
+„Temat zmieniono na innym urządzeniu” (SEQ) — czyli nadpisanie **nie jest już ciche**.
+
+Przebieg: BOOX offline → `TestB`; Motorola → `TestM` i publikuje
+(`state.pub … remoteTopic=OffB localTopic=TestM …`, `state.push result=Published`); BOOX włącza sieć.
+
+Co zadziałało:
+- `topic.base id=fe35fcfd now=…` — kolejka **najpierw scala**, potem liczy nazwy z aktualnego tematu,
+- `topic.exec plan=3` — przemianowane trzy pliki (audio, podsumowanie, txt),
+- `state.push result=Published`,
+- baner „Temat zmieniono na innym urządzeniu / Było: TestB” — zmiana jest widoczna.
+
+Co nie zadziałało: zamiast `TestM` na BOOX-ie pojawiło się **`Final2B`**, i pod tę nazwę zostały
+przemianowane pliki na Dysku (`…16-42_16-42 — Final2B.m4a/.txt/.podsumowanie.md`).
+Czyli scalał z **nieaktualną kopią dokumentu stanu** — dla tego `mid` na Dysku leży więcej niż jeden
+dokument (`1upPcQ3S`, `1_MK98Yo`, `11lMWIr`), a każde urządzenie czyta inny.
+
+Następny krok (blokuje dalsze testy T2): **jeden dokument stanu na spotkanie**.
+1. Przy odczycie wybrać najnowszy po `modifiedTime`, a nie pierwszy znaleziony.
+2. Po udanym zapisie przenieść do kosza pozostałe kopie z tym `mid` (starsze).
+3. Wypisać w logu `state.dedupe mid=… keep=… trash=…`, żeby było widać, co zostało zamknięte.
+
+### T2 — DZIAŁA (1.3.76 / 96, SHA `35cdb34f58d9ef71`)
+
+Łańcuch, który w końcu jest spójny — zmiana nazwy na Motoroli:
+
+```
+topic.base id=fe35fcfd now=2026-12-08_16-42_16-43 — Czy…     ← nazwa liczona z AKTUALNEGO tematu
+topic.exec id=fe35fcfd plan=2                                 ← pliki przemianowane
+state.pub … remoteTopic=Final2B localTopic=Czysty1            ← scalanie widzi cudzą wartość
+state.push result=Published
+```
+
+Na Dysku: `2026-12-08_16-42_16-43 — Czysty1.m4a` i `.podsumowanie.md`.
+BOOX po odświeżeniu: temat `Czysty1` (przyjął nowszą zmianę) + baner „Temat zmieniono na innym
+urządzeniu / Było: TestB” z `Cofnij` — czyli nadpisanie jest widoczne i odwracalne.
+
+Trzy poprawki, które to dały:
+1. **nazwa pliku liczona z tematu, nie z zapamiętanej `baseName`** — stara nazwa bazowa wracała przy
+   każdej wysyłce i cofała świeżą zmianę (`DriveNames.baseNameFor`),
+2. **kolejka scala przed przemianowaniem** — zlecenie nie niesie już nazwy sprzed kilku minut
+   (`topic.base` pokazuje nazwę z bazy po scaleniu),
+3. **najnowsza kopia dokumentu stanu** — rejestr mógł wskazywać starszą kopię, więc urządzenie czytało
+   stan sprzed zmiany (`state.newer`).
+
+Otwarte: wariant „Zostaw moją” (CONF) — przy nowszej regule czasu konflikt powstaje tylko przy remisie
+(różnica < 2 s), więc do sprawdzenia trzeba dwóch zmian w tej samej sekundzie albo cofniętego zegara BOOX-a.
+
+### Próba „Zostaw moją” — remis nie został trafiony (1.3.76 / 96, 00:00:58)
+
+Metoda: oba urządzenia na `Czysty1`, dialogi przygotowane (BOOX `ZostB`, Motorola `ZostM`),
+zapis w tej samej sekundzie (`date` = 00:00:58).
+
+Wynik: BOOX dostał baner **SEQ** „Temat zmieniono na innym urządzeniu” (czyli uznał zmianę Motoroli
+za nowszą), a nie okno wyboru. `ZostM` na Motoroli, `ZostB` zostało na BOOX-ie do czasu scalenia.
+
+Wniosek: różnica czasów wyszła większa niż 2 s — dwa `adb shell input tap` idą jeden po drugim
+z narzutem ~1–2 s, więc „ta sama sekunda” nie znaczy „ten sam milisekundowy zakres”.
+
+Do sprawdzenia „Zostaw moją” jutro, jednym z dwóch sposobów:
+1. **hak debugowy**: w buildzie testowym przycisk „wymuś remis” ustawiający `topicUpdatedAtMs` na wartość
+   z dokumentu — najpewniejsze, bo nie zależy od zręczności,
+2. **test jednostkowy na `merge`**: dwa różne tematy z tą samą pieczęcią → `conflict.topic != null`,
+   plus jednostkowy test `resolveConflict(useLocal = true)` na wierszu z `conflictJson`.
+
+Uwaga: sama gałąź UI „Zostaw moją” była już raz kliknięta wcześniej (1.3.62, gdy konflikt powstawał
+jeszcze przy `base == null`) — ale po zmianie reguły czasu nie została powtórzona.
+
+## Blok 2026-12-09 (rano) — reguła czasu jako kod + porządki
+
+### Reguła sporu w osobnym obiekcie (1.3.77 / 97, SHA `cddab4ad2720c376`)
+
+`TopicMergeRule.decide(...)` w `drive/TopicMergeRule.kt` — jedno miejsce, które mówi, kto wygrywa temat:
+nowsza pieczęć wygrywa, pusty temat to „brak zdania”, a różnica mniejsza od 2 s to remis (ASK).
+`AppDataStore.merge` korzysta z tej reguły zamiast własnego `when`.
+
+Testy jednostkowe `TopicMergeRuleTest`: **7/7**, pokrycie:
+- nowsza zmiana zdalna / miejscowa → wygrywa odpowiednia strona,
+- ten sam czas → `ASK`,
+- różnica 1,5 s → `ASK`, 2,1 s → rozstrzyga,
+- puste pole → brak zdania (obie strony),
+- ta sama nazwa → brak sporu.
+
+To domyka brakujący dowód na remis: reguła jest sprawdzona testem, a nie „na oko”.
+
+### Nazwa bez plików też jedzie na Dysk (1.3.78 / 98, SHA `5f6d5147fa59b878`)
+
+`applyTopic` przy pustym planie kończył się po cichu. Teraz publikuje stan, więc spotkanie bez plików
+na Dysku też przekazuje temat drugiemu urządzeniu.
+
+### Dowód z urządzenia (BOOX, 1.3.78)
+
+```
+topic.base id=f4935ae1 now=2026-12-08_16-38_16-38 — Bez…
+topic.exec id=f4935ae1 plan=3
+state.pub  … remoteTopic=TestKolejki localTopic=BezPlikow
+state.write fid=1X9cMs-k ver=9
+state.push result=Published
+```
+Na Dysku: `2026-12-08_16-38_16-38 — BezPlikow.m4a`, `.txt`, `.podsumowanie.md`.
+
+### Remis działa (1.3.79 / 99, SHA `b7536d30c7e6b20c`)
+
+Dwa zapisy tematu w tej samej sekundzie (`12:00:20`, oba `input tap` w jednym poleceniu):
+
+```
+MOTO state.pub … remoteTopic=StarB localTopic=StarM baseTopic=StarM
+MOTO state.conflict id=f4935ae1 what={"topic":{"local":"StarM","remote":"StarB", …}}
+MOTO state.push result=Conflict
+```
+
+Czyli przy różnicy poniżej 2 s scalanie **pyta człowieka** (`ASK`), a nie rozstrzyga po cichu — to jest
+dokładnie ta gałąź, której brakowało. Reguła ma dodatkowo 7 testów jednostkowych.
+
+### Znalezione i naprawione przy okazji
+
+**Baner sporu nie pojawiał się, bo ścieżka publikacji zapisywała spór jako zwykłą „zmianę z drugiej
+strony” (`KIND_SEQ`).** Baner SEQ jest filtrowany, gdy poprzednia nazwa równa się obecnej — a przy sporze
+lokalna nazwa zostaje, więc komunikat znikał. Teraz konflikt zapisuje `KIND_CONF`, czyli wersję
+„Ta nazwa jest inna na drugim urządzeniu” z przyciskami **Użyj tamtej / Zostaw moją**.
+
+Do potwierdzenia na urządzeniu po wgraniu 1.3.79 na Motorolę (w trakcie nagrania nie instalowałem —
+przerwałoby T6).
+
+## T6 — ZALICZONY na urządzeniu (1.3.80, 2026-12-09)
+
+Nagranie **59 min 41 s** na Motoroli (11:39:36 → 12:39:09), w tym realna rozmowa ze spotkania.
+
+| Krok | Dowód |
+|---|---|
+| Stop i finalizacja | karta „9 grudnia 2026 · 11:39–12:39”, „Na tym urządzeniu · oczekuje” |
+| Temat po stopie | `topic.apply id=ac894604 base=2026-12-09_11-39_12-39 — Dlu…` |
+| Plik na Dysku | `2026-12-09_11-39_12-39 — DlugieTest.m4a`, **29 358 291 B** (≈61 min po `bytes/8`) |
+| Stan opublikowany | `state.push id=ac894604 result=Published` |
+| Watcher | podjął plik (transkrypcja 60-minutowa trwa dłużej niż blok) |
+
+## Dlaczego „Zostaw moją” nadal nie zostało kliknięte — liczby
+
+Log `state.pub` z nowymi znacznikami pokazuje, ile naprawdę było między zapisami:
+
+```
+state.pub id=f4935ae1 … remoteTopic=KonfM localTopic=Diag baseTopic=Diag
+  localTs=1796816873156 remoteTs=1796816644246 baseTs=1796816869150
+```
+
+Różnica `localTs - remoteTs` = **228 910 ms (3 min 49 s)** — czyli daleko poza tolerancją 2 s.
+Wcześniejsze próby „w tej samej sekundzie” też dały ~4–5 s, bo jeden `adb shell input tap` na BOOX-ie
+trwa ~2 s. Fizycznie nie da się tym kanałem wywołać remisu.
+
+Wniosek: **konflikt nie jest osiągalny przez przypadek** — tylko przez prawdziwą równoległą edycję
+albo hak. Do zrobienia: przycisk „wymuś spór” w wydaniu testowym (wpisuje `topicUpdatedAtMs` z dokumentu
+do wiersza lokalnego) **albo** zmiana reguły: konflikt, gdy obie strony zmieniły pole od ostatniego
+potwierdzonego scalania (per-pole „dirty”), a czas tylko rozstrzyga, kto był pierwszy — to była pierwotna
+rekomendacja Neona i ona nie zależy od zręczności ani zegara.
+
+Dodatkowo widać, że `baseTs` (1796816869150) jest prawie równy `localTs` — punkt odniesienia znów
+zaktualizował się po miejscowej zmianie. To ten sam problem co wcześniej: dopóki baseline aktualizuje się
+przy każdej lokalnej zmianie, „obie strony zmieniły” nigdy nie da się wykryć.
+
+## T2 — WARIANT „ZOSTAW MOJĄ” ZALICZONY (1.3.86 / 106, SHA `f61fa2f741bbfc58`)
+
+### Co było nie tak
+
+Spór nie powstawał, bo punkt odniesienia (`appliedJson` w rejestrze) aktualizował się po **naszym**
+zapisie, a nie po odczycie z Dysku. Urządzenie po własnej zmianie uznawało ją za „już uzgodnioną”,
+więc cudza zmiana wygrywała po cichu. Do tego kolejka zamykała `APPLY_TOPIC` po sporze, przez co
+nowa nazwa nie wracała na Dysk bez dodatkowego kliknięcia.
+
+### Co zmieniłem
+
+1. **Punkt odniesienia = ostatni stan odczytany z Dysku.** Po wysyłce rejestr zachowuje poprzednią bazę
+   (`base ?: remoteNow`), a nie własny zapis. Dzięki temu „druga strona też zmieniła” jest wykrywalne.
+2. **Zaległa zmiana nazwy jako dowód.** `OperationDao.pendingTopicRenames` — jeśli w kolejce czeka
+   `APPLY_TOPIC`, wiemy że miejscowa nazwa jest nieuzgodniona, niezależnie od jakości bazy.
+3. **Reguła `TopicMergeRule.decideWithBase`** (17 testów jednostkowych):
+   - obie strony zmieniły względem bazy → **spór** (człowiek decyduje),
+   - tylko zdalna → zdalna, tylko miejscowa → miejscowa,
+   - zaległa miejscowa zmiana, a dokument starszy od bazy → miejscowa (bez straszenia sporem).
+4. **Po decyzji człowieka zapis jest wymuszony.** `resolveConflict(useLocal)` ustawia bazę na stan
+   zdalny (`state.resolve.base`), więc scalanie widzi już tylko naszą zmianę i publikuje.
+
+### Dowód z urządzeń (13:2x–13:30)
+
+```
+MOTO  state.pub … remoteTopic=Diag localTopic=WalkaM4 baseTopic=WalkaM4
+MOTO  state.push result=Published                     ← nowa nazwa na Dysku
+BOOX  baner: „Ta nazwa jest inna na drugim urządzeniu / Tam: WalkaM4”
+      przyciski: Użyj tamtej | Zostaw moją           ← spór, obie wartości zachowane
+BOOX  klik „Zostaw moją” → „Zostaje nazwa: WalkaB”
+BOOX  state.resolve.base id=f4935ae1 ver=42
+BOOX  state.push result=Published
+Dysk  … — WalkaB.m4a / .txt / .podsumowanie.md
+MOTO  temat WalkaB + baner „Temat zmieniono na innym urządzeniu / Było: WalkaM4” (z Cofnij)
+```
+
+## T6 — pełny łańcuch domknięty
+
+```
+Dysk 2026-12-09_11-39_12-39 — DlugieTest.m4a   29 358 291 B
+watcher 12:41:24 start → 13:29:27 gotowe (2883 s)
+Dysk … — DlugieTest.txt
+Aplikacja: karta „DlugieTest”, 1:01:09, „Odsłuch z Dysku”, import.file mid=ac894604…,
+           sekcje Podsumowanie i Transkrypt, transkrypt z pieczątkami (13:00, 13:30, 14:00…)
+```
+
+## A15 — kontrast wyłączonej akcji głównej: poprawione (1.3.87 / 107)
+
+Było: biały tekst na `BorderSoft` `#BABEB6` → **1,89:1**.
+Jest: nowa barwa `BorderDisabled` `#6A6F67`, biel na niej → **5,14:1** (wymaganie ≥3:1, dla tekstu 14 sp ≥4,5:1).
+
+## Regresja po przebudowie scalania (1.3.87)
+
+- Biblioteka: karty 15:32, 16:38, 16:42, 11:39 (dzisiejsze nagranie) widoczne na obu urządzeniach.
+- Pozycja odsłuchu: przesunięcie na BOOX → `state.push result=Published`; Motorola po otwarciu karty
+  pokazuje **ten sam czas 00:33** i ten sam temat `KonfB`.
+- Kolejka: `queue.run due=…` bez zaległości rosnących; `state.noop` zamiast zbędnych zapisów.

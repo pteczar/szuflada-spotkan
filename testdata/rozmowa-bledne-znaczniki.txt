@@ -1,0 +1,4 @@
+[00:00:02.100] Poprawny znacznik.
+[00:00:xx.100] Błędny znacznik zostaje jako tekst.
+[99:00:00.000] Czas poza nagraniem.
+[00:01:00.000 --> 00:00:30.000] Zakres odwrócony.

@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Szuflada spotkań — makiety aplikacji</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c201d;
+      --muted: #535953;
+      --rule: #babeb6;
+      --paper: #fafbf7;
+      --accent: #963d26;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+      background: #e9ece5;
+      font-synthesis: none;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    [hidden] { display: none !important; }
+    main { max-width: 1256px; margin: auto; padding: 40px 32px 64px; }
+    h1, h2, h3, h4, p, figure, ol { margin: 0; }
+    .page-head { border-bottom: 1px solid #969e92; padding-bottom: 24px; }
+    .page-head small { font-size: .875rem; color: var(--muted); }
+    h1 { margin-top: 8px; font-size: clamp(2rem, 4vw, 3.5rem); line-height: 1.06; letter-spacing: -.045em; }
+    .gallery { display: grid; grid-template-columns: minmax(0, 2.08fr) minmax(300px, 1fr); gap: 32px; align-items: start; }
+    figure { min-width: 0; }
+    figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 32px 0 12px; }
+    figcaption strong { font-size: 1rem; }
+    figcaption span { font-size: .875rem; color: var(--muted); }
+    .tablet, .phone { overflow: hidden; color: var(--ink); }
+    .tablet { background: #f7f8f4; border: 2px solid #333a34; border-left-width: 12px; border-radius: 18px; }
+    .phone { background: #fffefa; border: 3px solid #343a35; border-radius: 32px; max-width: 416px; margin: 0 auto; }
+    .bar, .row, .status, .right-pair, .action, .search, .transport, .tabs, .drawer-entry { display: flex; align-items: center; }
+    .bar { min-height: 56px; justify-content: space-between; border-bottom: 1px solid var(--rule); gap: 12px; padding: 8px 24px; font-size: .875rem; }
+    .row { gap: 8px; }
+    .status { gap: 6px; font-size: .813rem; font-weight: 650; }
+    .check { display: inline-grid; width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid currentColor; place-content: center; font-size: 11px; }
+    .tablet-body { padding: 32px; }
+    .meta, .secondary { color: var(--muted); font-size: .875rem; line-height: 1.5; }
+    .meta, .number { font-variant-numeric: tabular-nums; }
+    .title-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin: 8px 0 24px; }
+    .title-row h3, .phone h3 { font-size: clamp(1.875rem, 2.9vw, 2.55rem); letter-spacing: -.04em; line-height: 1.1; }
+    .action { min-height: 44px; justify-content: center; gap: 8px; padding: 8px 14px; border: 1px solid #656a64; border-radius: 8px; font-size: .875rem; font-weight: 650; text-align: center; }
+    .pencil { width: 14px; height: 5px; border: 1px solid currentColor; transform: rotate(-42deg); border-radius: 1px; }
+    .player { border: 1.5px solid #4f554e; padding: 20px 24px; border-radius: 12px; }
+    .right-pair { justify-content: space-between; gap: 8px; }
+    .player h4 { font-size: 1rem; }
+    .seek { margin: 20px 0 10px; height: 5px; background: #c7cac2; position: relative; border-radius: 6px; }
+    .seek::before { content: ""; display: block; width: var(--progress, 28%); height: 100%; background: var(--ink); border-radius: inherit; }
+    .seek::after { content: ""; position: absolute; left: var(--progress, 28%); top: 50%; transform: translate(-50%, -50%); width: 12px; height: 12px; border-radius: 50%; background: var(--ink); }
+    .times { font-variant-numeric: tabular-nums; font-size: .875rem; }
+    .transport { justify-content: center; gap: 24px; margin-top: 8px; }
+    .skip { font-size: .875rem; font-weight: 650; }
+    .play { display: inline-grid; place-content: center; border-radius: 50%; width: 56px; height: 56px; background: var(--ink); }
+    .triangle { display: inline-block; border-top: 9px solid transparent; border-bottom: 9px solid transparent; border-left: 14px solid white; margin-left: 4px; }
+    .player-bottom { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--rule); }
+    .quiet-action { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; font-size: .875rem; font-weight: 650; }
+    .tabs { margin-top: 24px; border-bottom: 1px solid var(--rule); gap: 24px; }
+    .tab { background: none; border: 0; border-bottom: 3px solid transparent; min-height: 48px; padding: 10px 0; font-size: 1rem; font-weight: 570; }
+    .tab[aria-selected="true"] { border-bottom-color: var(--ink); font-weight: 750; }
+    .panel-title { margin: 18px 0 4px; font-size: .875rem; color: var(--muted); }
+    .highlights { list-style: none; padding: 0; }
+    .highlights li + li { border-top: 1px solid var(--rule); }
+    .highlight { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 14px; min-height: 48px; width: 100%; padding: 12px 2px; border: 0; background: none; text-align: start; line-height: 1.5; }
+    .stamp { font-variant-numeric: tabular-nums; font-size: .8125rem; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+    .pdf-page { max-width: 34rem; margin: 12px 0 2px; padding: 18px 24px; border: 1px solid var(--rule); border-radius: 4px; background: #fffefa; }
+    .pdf-page p { font: italic 1.09rem/2 Georgia, serif; border-bottom: 1px solid #d6d9d1; }
+    .empty { margin: 18px 0; line-height: 1.5; }
+    .empty a { color: inherit; text-underline-offset: 3px; }
+    .search input { min-width: 0; width: 100%; border: 0; background: none; color: var(--ink); font: inherit; }
+    .search { gap: 12px; min-height: 44px; padding: 8px 14px; border: 1px solid #92998e; border-radius: 8px; margin: 16px 0 8px; color: var(--muted); font-size: .938rem; }
+    .magnifier { width: 15px; height: 15px; border: 1.6px solid currentColor; border-radius: 50%; position: relative; flex: none; margin-right: 1px; }
+    .magnifier::after { content: ""; position: absolute; width: 7px; height: 1.6px; background: currentColor; right: -5px; bottom: -2px; transform: rotate(45deg); }
+    .transcript { list-style: none; padding: 0; }
+    .transcript li { display: grid; grid-template-columns: 55px minmax(0, 1fr); gap: 16px; padding: 14px 10px; line-height: 1.5; border-bottom: 1px solid #c6cbc1; }
+    .transcript li:last-child { border-bottom: 0; }
+    .transcript time { font-size: .875rem; font-weight: 650; padding-top: 2px; font-variant-numeric: tabular-nums; }
+    .transcript .current { background: #eaede5; border-inline-start: 3px solid var(--ink); padding-inline-start: 7px; }
+    .phone-top { min-height: 40px; padding: 0 20px; display: flex; justify-content: space-between; align-items: center; font-size: .75rem; font-weight: 650; }
+    .phone-body { padding: 16px 20px 20px; }
+    .phone .status { margin-top: 8px; }
+    .phone .search { margin: 8px 0; }
+    .scopes { display: inline-flex; border: 1px solid #7d8479; border-radius: 8px; overflow: hidden; margin-top: 20px; }
+    .scope { padding: 10px 16px; min-height: 42px; font-size: .875rem; text-align: center; }
+    .scope.active { background: var(--ink); color: #fff; font-weight: 650; }
+    .date-filter { display: flex; flex-wrap: wrap; width: fit-content; align-items: baseline; gap: 4px 12px; min-height: 42px; padding: 10px 12px; border: 1px solid #92998e; border-radius: 8px; font-size: .875rem; }
+    .date-filter span { color: var(--muted); }
+    .date-label { font-size: .875rem; padding: 0 0 8px; border-bottom: 1px solid var(--rule); margin-top: 16px; }
+    .drawer-entry { gap: 12px; padding: 16px 0; border: 0; width: 100%; background: none; text-align: start; }
+    .drawer-entry small { display: block; }
+    .back { border: 0; background: none; padding: 8px 4px; min-height: 44px; }
+    .file-mark { display: grid; place-content: center; flex: 0 0 40px; height: 44px; border: 1px solid #a2a89c; border-radius: 8px; }
+    .sound { display: inline-flex; align-items: center; gap: 2px; height: 20px; }
+    .sound i { width: 2px; height: 9px; background: currentColor; }
+    .sound i:nth-child(2) { height: 15px; }
+    .sound i:nth-child(3) { height: 20px; }
+    .sound i:nth-child(4) { height: 12px; }
+    .drawer-entry strong { display: block; font-size: 1.06rem; }
+    .drawer-entry .secondary, .file-source { font-size: .813rem; }
+    .drawer-entry .secondary { margin-top: 3px; }
+    .chevron { margin-left: auto; font-size: 1.35rem; color: var(--muted); }
+    .resume { margin: 0 0 12px 52px; font-size: .813rem; font-weight: 650; }
+    .phone-bottom { margin-top: 24px; }
+    .phone .tablet-body { padding: 14px; }
+    .phone .bar { padding: 2px 12px; gap: 4px; flex-wrap: wrap; }
+    .phone .bar .status { margin: 0; }
+    .phone .tabs { justify-content: space-between; gap: 6px; }
+    .phone .tab { font-size: .875rem; }
+    .phone .player { padding: 12px 14px; }
+    .phone .transport { gap: 20px; margin-top: 4px; }
+    .phone .play { width: 44px; height: 44px; }
+    .phone .player-bottom { margin-top: 6px; }
+    .phone .title-row { margin-bottom: 14px; }
+    .record { background: var(--accent); color: white; border: 0; min-height: 52px; font-size: 1rem; }
+    .dot { border-radius: 50%; background: currentColor; width: 12px; height: 12px; }
+    .home-bar { width: 68px; height: 4px; border-radius: 5px; background: #5a6058; margin: 6px auto 10px; }
+    .import { border: 1px solid #a5ad9e; padding: 16px; border-radius: 12px; margin: 20px auto 0; max-width: 416px; background: #f8f9f4; }
+    .import h3 { font-size: 1rem; margin-bottom: 8px; }
+    .import p { line-height: 1.45; }
+    .import .choice-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; align-items: baseline; margin-top: 12px; }
+    .choice-link { font-size: .813rem; text-decoration: underline; text-underline-offset: 3px; }
+    .file-source { overflow-wrap: anywhere; margin: 6px 0 8px; }
+    .suggestion { padding: 12px 0; border-block: 1px solid var(--rule); margin: 12px 0; }
+    .suggestion .choice-row { margin-top: 0; }
+    .suggestion h4 { font-size: .938rem; margin-top: 6px; }
+    .match-actions { display: flex; gap: 8px 16px; flex-wrap: wrap; margin-top: 12px; }
+    .import .action { width: fit-content; }
+    .pdf-topic { margin: 20px 0 0; max-width: none; }
+    .pdf-topic .topic-preview { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 12px; }
+    .pdf-topic .file-source { margin-top: 4px; }
+    .pdf-topic .match-actions .action:first-child { background: var(--ink); color: white; border-color: var(--ink); }
+    a { color: inherit; text-underline-offset: 3px; }
+    .record { text-decoration: none; }
+    .scenarios { margin-top: 48px; border-top: 1px solid var(--ink); padding-top: 24px; }
+    .scenarios h2 { margin-bottom: 16px; font-size: 1.5rem; letter-spacing: -.025em; }
+    .flow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 16px; }
+    .flow { border: 1px solid #7d8479; border-radius: 12px; background: var(--paper); padding: 20px; min-width: 0; }
+    .flow h3 { margin: 0 0 16px; font-size: 1.125rem; }
+    .flow h4 { margin: 12px 0 4px; font-size: 1rem; }
+    .flow p { margin: 4px 0; line-height: 1.5; }
+    .flow .pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+    .flow .action { min-height: 48px; background: transparent; color: var(--ink); text-decoration: none; }
+    .flow .primary { color: white; background: var(--ink); border-color: var(--ink); }
+    .flow .record { color: white; background: var(--accent); border-color: var(--accent); }
+    .flow .field { display: block; margin-top: 8px; font-size: .875rem; font-weight: 600; }
+    .flow .field input { display: block; margin: 6px 0 8px; width: 100%; min-height: 48px; border: 1px solid #7d8479; border-radius: 8px; padding: 8px 12px; color: var(--ink); background: #fff; font: inherit; }
+    .flow .paths { overflow-wrap: anywhere; color: var(--muted); font-size: .875rem; }
+    .flow .timer { display: block; font-variant-numeric: tabular-nums; font-size: 2rem; }
+    .flow .steps { padding: 0; margin: 0; list-style: none; }
+    .flow .steps li { padding: 8px 0; border-top: 1px solid var(--rule); }
+    .flow .steps li:first-child { border: 0; padding-top: 0; }
+    .flow .steps small { display: block; color: var(--muted); line-height: 1.45; }
+    .flow .hit { display: block; margin-top: 16px; padding: 12px 0; border-block: 1px solid var(--rule); text-decoration: none; }
+    .flow .hit u { font-weight: 650; text-underline-offset: 3px; }
+    .flow .action, .phone-bottom .action { scroll-margin-block: 24px; }
+    .empty a { display: inline-flex; align-items: center; min-height: 48px; }
+    .action, .back, .scope, .date-filter, .search, .quiet-action { min-height: 48px; }
+    .phone .play { width: 48px; height: 48px; }
+    @media (max-width: 900px) {
+      .gallery { grid-template-columns: 1fr; }
+      .phone-figure { width: min(100%, 416px); justify-self: center; }
+      .phone-figure figcaption { padding-top: 4px; }
+    }
+    @media (max-width: 560px) {
+      main { padding: 20px 12px 32px; }
+      .page-head { padding-bottom: 16px; }
+      figcaption { padding-top: 24px; }
+      .tablet { border-left-width: 5px; border-radius: 12px; }
+      .tablet-body { padding: 20px 12px 12px; }
+      .bar { padding: 6px 12px; flex-wrap: wrap; }
+      .player { padding: 16px; }
+      .transport { gap: 16px; }
+      .tabs { justify-content: space-between; gap: 6px; }
+      .tab { font-size: .875rem; }
+      .transcript li { grid-template-columns: 47px minmax(0, 1fr); gap: 8px; }
+      .phone-body { padding: 16px; }
+    }
+    @media print {
+      :root { background: #fff; }
+      main { max-width: none; padding: 0; }
+      .gallery { display: block; }
+      figure { break-inside: avoid; }
+      .phone-figure { break-before: page; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header class="page-head">
+    <small>Makiety aplikacji na Androida</small>
+    <h1>Szuflada spotkań</h1>
+  </header>
+  <div class="gallery">
+    <figure>
+      <figcaption><strong>BOOX Note Air5 C</strong><span>Odsłuch i przegląd spotkania</span></figcaption>
+      <section id="tablet-meeting" class="tablet" aria-label="Makieta szczegółów spotkania na tablecie">
+        <div class="bar">
+          <span>‹&nbsp; Szuflada</span>
+          <span class="status"><span class="check" aria-hidden="true">✓</span> Zapisano na Dysku</span>
+        </div>
+        <div class="tablet-body">
+          <p class="meta"><time datetime="2026-11-28">28 listopada 2026</time> · 10:00–10:45</p>
+          <div class="title-row">
+            <h3>Plan wyjazdu</h3>
+            <span class="action"><span class="pencil" aria-hidden="true"></span>Zmień temat</span>
+          </div>
+          <section class="player" aria-label="Odtwarzacz nagrania">
+            <div class="right-pair"><h4>Nagranie</h4><span class="secondary">Wstrzymano</span></div>
+            <div class="seek" aria-hidden="true"></div>
+            <div class="right-pair times"><strong class="position" aria-live="polite">12:34</strong><span class="duration">45:00</span></div>
+            <div class="transport"><span class="skip">−15 s</span><span class="play" role="img" aria-label="Wznów odtwarzanie"><span class="triangle"></span></span><span class="skip">+15 s</span></div>
+            <div class="player-bottom"><span class="secondary">Odsłuch z Dysku</span><span class="quiet-action">↓ &nbsp;Zachowaj offline</span></div>
+          </section>
+          <div class="tabs" role="tablist" aria-label="Materiały spotkania">
+            <button type="button" class="tab" role="tab" data-tab="summary" aria-selected="true">Podsumowanie</button>
+            <button type="button" class="tab" role="tab" data-tab="transcript" aria-selected="false" tabindex="-1">Transkrypt</button>
+            <button type="button" class="tab" role="tab" data-tab="pdf" aria-selected="false" tabindex="-1">Notatka PDF</button>
+          </div>
+          <section role="tabpanel" data-panel="summary" tabindex="0">
+            <div data-requires="txt">
+              <h4 class="panel-title">Wybrane fragmenty</h4>
+              <ol class="highlights" aria-label="Cytaty z transkryptu"></ol>
+              <noscript>
+                <ol class="highlights" aria-label="Cytaty z transkryptu">
+                  <li class="highlight"><time datetime="PT2M18S">02:18</time> „Jedziemy w sobotę pierwszym pociągiem, żeby mieć na miejscu cały dzień.”</li>
+                  <li class="highlight"><time datetime="PT12M34S">12:34</time> „Zacznijmy od spaceru nad jezioro. Po drodze możemy zatrzymać się na śniadanie.”</li>
+                  <li class="highlight"><time datetime="PT38M6S">38:06</time> „Powrotny pociąg mamy o osiemnastej, bilety kupię jeszcze dzisiaj.”</li>
+                </ol>
+              </noscript>
+            </div>
+            <p class="empty" data-missing="txt" hidden>Dołącz transkrypt, aby zobaczyć fragmenty spotkania. <a href="#add-transcript">Dodaj transkrypt</a></p>
+          </section>
+          <section role="tabpanel" data-panel="transcript" tabindex="0" hidden>
+            <div data-requires="txt">
+              <label class="search"><span class="magnifier" aria-hidden="true"></span><input type="search" aria-label="Szukaj w transkrypcie" placeholder="Szukaj w transkrypcie"></label>
+              <ol class="transcript" aria-label="Fragment transkryptu">
+                <li data-highlight><time datetime="PT2M18S">02:18</time><p>Jedziemy w sobotę pierwszym pociągiem, żeby mieć na miejscu cały dzień.</p></li>
+                <li><time datetime="PT12M20S">12:20</time><p>W sobotę rano będziemy już na miejscu. Co chcemy wtedy zobaczyć?</p></li>
+                <li class="current" data-highlight><time datetime="PT12M34S">12:34</time><p>Zacznijmy od spaceru nad jezioro. Po drodze możemy zatrzymać się na śniadanie.</p></li>
+                <li><time datetime="PT12M49S">12:49</time><p>Dobrze. Zapiszę trasę i sprawdzę godziny powrotnego pociągu.</p></li>
+                <li data-highlight><time datetime="PT38M6S">38:06</time><p>Powrotny pociąg mamy o osiemnastej, bilety kupię jeszcze dzisiaj.</p></li>
+              </ol>
+              <p class="empty" data-no-results hidden>Brak pasujących fragmentów.</p>
+            </div>
+            <p class="empty" data-missing="txt" hidden>Brak transkryptu. <a href="#add-transcript">Dołącz TXT z Dysku</a></p>
+          </section>
+          <section role="tabpanel" data-panel="pdf" tabindex="0" hidden>
+            <div data-requires="pdf">
+              <h4 class="panel-title">Plan wyjazdu.pdf · 1 strona</h4>
+              <div class="pdf-page" aria-label="Przykładowa strona notatki"><p>Sobota — wyjazd rano</p><p>Spacer nad jezioro i śniadanie</p><p>Powrót pociągiem o 18.00</p></div>
+            </div>
+            <p class="empty" data-missing="pdf" hidden>Brak notatki PDF. <a href="#add-pdf">Dodaj PDF</a></p>
+          </section>
+        </div>
+      </section>
+      <aside class="import pdf-topic" aria-label="Osobny stan przed nadaniem tematu spotkaniu">
+        <h3>Temat z notatki PDF</h3>
+        <p class="secondary">W folderze nagrania na Dysku pojawił się plik <strong>Plan wyjazdu.pdf</strong>.</p>
+        <p class="topic-preview"><span class="secondary">Teraz „Bez tematu”</span><span aria-hidden="true">→</span><strong>Plan wyjazdu</strong></p>
+        <p class="file-source">Nagranie otrzyma nazwę<br>2026-11-28_10-00_10-45 — Plan wyjazdu.m4a</p>
+        <div class="match-actions"><span class="action">Użyj nazwy PDF</span><span class="action">Edytuj temat</span><span class="quiet-action">Pomiń</span></div>
+      </aside>
+    </figure>
+    <figure class="phone-figure">
+      <figcaption><strong>Motorola g200 5G</strong><span>Nagrywanie i szuflada</span></figcaption>
+      <section class="phone" aria-label="Makieta listy nagrań na telefonie">
+        <div class="phone-top" aria-hidden="true"><span>10:52</span><span>5G &nbsp; 82%</span></div>
+        <div class="phone-body">
+          <h3>Szuflada</h3>
+          <p class="status"><span class="check" aria-hidden="true">✓</span> Zsynchronizowano z Dyskiem</p>
+          <div class="scopes" role="group" aria-label="Szukaj według treści lub tematu. Wybrano treść."><span class="scope active">Treść</span><span class="scope">Temat</span></div>
+          <div class="search"><span class="magnifier" aria-hidden="true"></span>Szukaj w treści transkryptów</div>
+          <div class="date-filter"><strong>Data</strong><span>Dzień lub zakres &nbsp;⌄</span></div>
+          <h4 class="date-label"><time datetime="2026-11-28">28 listopada 2026</time></h4>
+          <button type="button" class="drawer-entry" data-open="trip">
+            <span class="file-mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+            <span><strong>Plan wyjazdu</strong><small class="secondary">10:00–10:45 · 45 min</small><small class="secondary">Podsumowanie · TXT · PDF</small></span>
+            <span class="chevron" aria-hidden="true">›</span>
+          </button>
+          <p class="resume">▷ &nbsp; Wznów od 12:34</p>
+          <h4 class="date-label"><time datetime="2026-11-26">26 listopada 2026</time></h4>
+          <button type="button" class="drawer-entry" data-open="empty">
+            <span class="file-mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+            <span><strong>Bez tematu</strong><small class="secondary">18:00–18:16 · 16 min</small><small class="secondary">Pobrano offline</small></span>
+            <span class="chevron" aria-hidden="true">›</span>
+          </button>
+          <div class="phone-bottom"><a class="action record" href="#record-flow" data-open-recorder><span class="dot" aria-hidden="true"></span>Nagraj</a></div>
+        </div>
+        <div id="phone-meeting" hidden></div>
+        <div class="home-bar" aria-hidden="true"></div>
+      </section>
+      <aside id="add-transcript" class="import" aria-label="Osobny stan przy ręcznym dodaniu transkryptu">
+        <h3>Dołącz transkrypt z Dysku</h3>
+        <div class="choice-row"><strong>Wybrany TXT</strong><span class="choice-link">Ostatnie na Dysku</span></div>
+        <p class="secondary">Tylko .txt · Od ostatnio otwartych</p>
+        <p class="file-source">Do uporządkowania / 2026-11-26 / rozmowa.txt</p>
+        <div class="suggestion">
+          <div class="choice-row"><span class="secondary">Nagranie z tego dnia</span><span class="choice-link">Ostatnie nagrania</span></div>
+          <h4>Bez tematu</h4>
+          <p class="secondary">26 listopada 2026 · 18:00–18:16</p>
+        </div>
+        <p class="secondary">Przenieść plik do folderu nagrania?</p>
+        <p class="file-source">Spotkania / 2026-11-26</p>
+        <p class="secondary">Nazwa po połączeniu</p>
+        <div class="match-actions"><span class="scope active">Taka jak nagranie</span><span class="quiet-action">Własna nazwa</span><span class="quiet-action">Zachowaj obecną</span></div>
+        <div class="match-actions"><span class="action">Przenieś i połącz</span><span class="quiet-action">Pomiń</span></div>
+      </aside>
+    </figure>
+  </div>
+  <section class="scenarios" aria-labelledby="flow-heading">
+    <h2 id="flow-heading">Nagrywanie i porządkowanie plików</h2>
+    <div class="flow-grid">
+      <article class="flow" id="record-flow">
+        <h3>Nagranie i temat</h3>
+        <div data-record-state="ready">
+          <p class="secondary">Mikrofon urządzenia</p>
+          <div class="pair"><button class="action record" id="demo-start" type="button"><span class="dot" aria-hidden="true"></span>Nagraj</button></div>
+        </div>
+        <div data-record-state="recording" hidden>
+          <h4>Nagrywanie</h4><span class="timer">00:12:34</span><p class="secondary">Od 10:00 · mikrofon</p>
+          <div class="pair"><button class="action primary" id="demo-stop" type="button">■ &nbsp;Stop</button></div>
+        </div>
+        <form data-record-state="naming" id="demo-name-form" hidden>
+          <h4>Nagranie zapisane na urządzeniu</h4>
+          <label class="field">Jaki był temat spotkania?<input id="demo-topic" autocomplete="off" placeholder="Temat spotkania"></label>
+          <p class="paths" id="demo-filename"></p>
+          <div class="pair"><button class="action primary" type="submit">Zapisz temat</button><button class="action" id="demo-skip" type="button">Pomiń</button></div>
+        </form>
+        <div data-record-state="saved" hidden>
+          <h4 id="demo-saved-title" tabindex="-1">Bez tematu</h4><p class="secondary">10:00–10:12 · Na urządzeniu</p>
+          <p>Oczekuje na wysłanie</p><p class="paths" id="demo-saved-filename"></p>
+          <div class="pair"><button type="button" class="action" id="demo-repeat">Kolejne nagranie</button></div>
+        </div>
+      </article>
+      <article class="flow">
+        <h3>Dysk Google</h3>
+        <h4>Wybierz konto i folder biblioteki</h4><p class="secondary">Z szufladą na drugim urządzeniu połącz ten sam folder.</p>
+        <div class="pair"><span class="action">Połącz Dysk Google</span></div>
+        <h4>Folder do zapisu</h4><p class="paths">Mój dysk / Moje spotkania</p>
+        <div class="pair"><span class="action primary">Użyj tego folderu</span></div>
+        <p class="secondary">Tylko do odczytu? Wybierz folder z prawem zapisu.</p>
+      </article>
+      <article class="flow">
+        <h3>Wynik wyszukiwania po treści</h3>
+        <span class="secondary">„pociąg” · 28 listopada 2026</span>
+        <a class="hit" id="demo-search-hit" href="#tablet-meeting"><strong>Plan wyjazdu</strong><p><u>38:06</u> „Powrotny pociąg mamy o osiemnastej, bilety kupię jeszcze dzisiaj.”</p></a>
+        <p class="secondary">Dotknięcie otwiera wypowiedź w transkrypcie.</p>
+      </article>
+      <article class="flow" id="add-pdf">
+        <h3>Dodaj notatkę PDF</h3><p><strong>Ostatnie na Dysku</strong></p><p class="secondary">Tylko .pdf · Od ostatnio otwartych</p>
+        <h4>Plan wyjazdu.pdf</h4><p class="paths">Moje spotkania / 2026-11-28</p>
+        <div class="pair"><span class="action primary">Połącz</span><span class="action">Przeglądaj foldery</span></div>
+        <p class="secondary">Dla notatki wysłanej z BOOX Notes wybierz najpierw właściwe spotkanie.</p>
+      </article>
+      <article class="flow">
+        <h3>Kopia nagrania</h3>
+        <ul class="steps"><li><strong>Oczekuje na wysłanie</strong><small>Plik na tym urządzeniu. Wysyłka po odzyskaniu połączenia.</small></li><li><strong>Sprawdzanie pliku na Dysku</strong><small>Kopia na urządzeniu pozostaje dostępna.</small></li><li><strong>Na Dysku</strong><small>Zachowaj offline</small></li><li><strong>Pobrano offline</strong><small>Usuń pobraną kopię z tego urządzenia</small></li></ul>
+      </article>
+      <article class="flow">
+        <h3>Gdy wysyłka wymaga działania</h3>
+        <h4>Brak dostępu do folderu</h4><p class="secondary">Nagranie jest zapisane na tym urządzeniu. Połącz ponownie konto lub wybierz dostępny folder.</p>
+        <div class="pair"><span class="action primary">Połącz ponownie</span><span class="action">Wybierz folder</span></div>
+        <h4>Nie udało się potwierdzić kopii na Dysku</h4><p class="secondary">Nagranie pozostaje na urządzeniu do ponownego sprawdzenia.</p>
+        <div class="pair"><span class="action">Ponów wysyłkę</span></div>
+      </article>
+    </div>
+  </section>
+</main>
+<script>
+  const tabletMeeting = document.getElementById('tablet-meeting');
+  const meetingTemplate = Array.from(tabletMeeting.children, element => element.cloneNode(true));
+
+  function prepareMeeting(root, key, hasFiles) {
+    const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
+    const panels = Array.from(root.querySelectorAll('[role="tabpanel"]'));
+    function selectTab(tab) {
+      for (const item of tabs) {
+        const selected = item === tab;
+        item.setAttribute('aria-selected', String(selected));
+        item.tabIndex = selected ? 0 : -1;
+      }
+      for (const panel of panels) panel.hidden = panel.dataset.panel !== tab.dataset.tab;
+    }
+    for (const [index, tab] of tabs.entries()) {
+      const panel = panels.find(item => item.dataset.panel === tab.dataset.tab);
+      tab.id = key + '-tab-' + tab.dataset.tab;
+      panel.id = key + '-panel-' + tab.dataset.tab;
+      tab.setAttribute('aria-controls', panel.id);
+      panel.setAttribute('aria-labelledby', tab.id);
+      tab.addEventListener('click', () => selectTab(tab));
+      tab.addEventListener('keydown', event => {
+        const positions = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+        if (!(event.key in positions)) return;
+        event.preventDefault();
+        const target = tabs[positions[event.key]];
+        selectTab(target);
+        target.focus();
+      });
+    }
+    for (const item of root.querySelectorAll('[data-requires]')) item.hidden = !hasFiles;
+    for (const item of root.querySelectorAll('[data-missing]')) item.hidden = hasFiles;
+    if (!hasFiles) {
+      root.querySelector('h3').textContent = 'Bez tematu';
+      root.querySelector('.meta').textContent = '26 listopada 2026 · 18:00–18:16';
+      root.querySelector('.duration').textContent = '16:00';
+      root.querySelector('.position').textContent = '00:00';
+      root.querySelector('.seek').style.setProperty('--progress', '0%');
+      root.querySelector('.player-bottom .secondary').textContent = 'Pobrano offline';
+      root.querySelector('.player-bottom .quiet-action').textContent = 'Usuń pobraną kopię';
+      return;
+    }
+    const transcript = Array.from(root.querySelectorAll('.transcript li'));
+    const list = root.querySelector('.highlights');
+    for (const segment of transcript.filter(item => item.hasAttribute('data-highlight'))) {
+      const time = segment.querySelector('time').cloneNode(true);
+      const quote = segment.querySelector('p').textContent;
+      const button = document.createElement('button');
+      const item = document.createElement('li');
+      button.type = 'button';
+      button.className = 'highlight';
+      time.className = 'stamp';
+      button.append(time, document.createTextNode('„' + quote + '”'));
+      button.addEventListener('click', () => {
+        const [minutes, seconds] = time.textContent.split(':').map(Number);
+        const progress = (minutes * 60 + seconds) / (45 * 60) * 100;
+        root.querySelector('.position').textContent = time.textContent;
+        root.querySelector('.seek').style.setProperty('--progress', progress + '%');
+        for (const row of transcript) row.classList.toggle('current', row === segment);
+      });
+      item.append(button);
+      list.append(item);
+    }
+    const search = root.querySelector('input[type="search"]');
+    search.addEventListener('input', () => {
+      const normalized = value => value.toLocaleLowerCase('pl').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+      const query = normalized(search.value.trim());
+      for (const row of transcript) row.hidden = !normalized(row.querySelector('p').textContent).includes(query);
+      root.querySelector('[data-no-results]').hidden = transcript.some(row => !row.hidden);
+    });
+  }
+
+  prepareMeeting(tabletMeeting, 'tablet', true);
+
+  const demoStates = [...document.querySelectorAll('[data-record-state]')];
+  const demoTopic = document.getElementById('demo-topic');
+  const demoBase = '2026-11-28_10-00_10-12';
+  function showRecordingState(name, focusId) {
+    for (const state of demoStates) state.hidden = state.dataset.recordState !== name;
+    document.getElementById(focusId).focus({ preventScroll: true });
+  }
+  function updateFilename() {
+    const topic = demoTopic.value.trim().replace(/[<>:"/\\|?*]/g, ' ').replace(/\s+/g, ' ').trim();
+    const filename = demoBase + (topic ? ' — ' + topic : '') + '.m4a';
+    document.getElementById('demo-filename').textContent = filename;
+    return filename;
+  }
+  function finishDemo(topic) {
+    demoTopic.value = topic;
+    document.getElementById('demo-saved-title').textContent = topic || 'Bez tematu';
+    document.getElementById('demo-saved-filename').textContent = updateFilename();
+    showRecordingState('saved', 'demo-saved-title');
+  }
+  document.getElementById('demo-start').addEventListener('click', () => showRecordingState('recording', 'demo-stop'));
+  document.querySelector('[data-open-recorder]').addEventListener('click', () => showRecordingState('recording', 'demo-stop'));
+  document.getElementById('demo-stop').addEventListener('click', () => {
+    demoTopic.value = '';
+    updateFilename();
+    showRecordingState('naming', 'demo-topic');
+  });
+  demoTopic.addEventListener('input', updateFilename);
+  document.getElementById('demo-name-form').addEventListener('submit', event => { event.preventDefault(); finishDemo(demoTopic.value.trim()); });
+  document.getElementById('demo-skip').addEventListener('click', () => finishDemo(''));
+  document.getElementById('demo-repeat').addEventListener('click', () => showRecordingState('ready', 'demo-start'));
+  document.getElementById('demo-search-hit').addEventListener('click', () => {
+    const search = tabletMeeting.querySelector('input[type="search"]');
+    search.value = 'pociąg';
+    search.dispatchEvent(new Event('input'));
+    const quote = [...tabletMeeting.querySelectorAll('.highlight')].find(item => item.querySelector('time')?.textContent === '38:06');
+    quote?.click();
+    tabletMeeting.querySelector('[data-tab="transcript"]').click();
+    tabletMeeting.querySelector('[data-tab="transcript"]').focus({ preventScroll: true });
+  });
+
+  const phoneList = document.querySelector('.phone-body');
+  const phoneMeeting = document.getElementById('phone-meeting');
+  for (const entry of phoneList.querySelectorAll('[data-open]')) {
+    entry.addEventListener('click', () => {
+      phoneMeeting.replaceChildren(...meetingTemplate.map(element => element.cloneNode(true)));
+      prepareMeeting(phoneMeeting, 'phone', entry.dataset.open === 'trip');
+      const back = document.createElement('button');
+      back.className = 'back';
+      back.type = 'button';
+      back.textContent = '‹ Szuflada';
+      phoneMeeting.querySelector('.bar > span').replaceWith(back);
+      phoneList.hidden = true;
+      phoneMeeting.hidden = false;
+      back.focus({ preventScroll: true });
+      if (window.matchMedia('(max-width: 900px)').matches) phoneMeeting.scrollIntoView({ block: 'start' });
+      back.addEventListener('click', () => {
+        phoneMeeting.hidden = true;
+        phoneList.hidden = false;
+        entry.focus();
+      });
+    });
+  }
+</script>
+</body>
+</html>

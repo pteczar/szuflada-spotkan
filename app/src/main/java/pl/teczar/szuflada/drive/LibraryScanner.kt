@@ -1,0 +1,475 @@
+package pl.teczar.szuflada.drive
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import pl.teczar.szuflada.data.FileRole
+import pl.teczar.szuflada.data.MeetingEntity
+import pl.teczar.szuflada.data.MeetingFileEntity
+import pl.teczar.szuflada.data.NameMode
+import pl.teczar.szuflada.data.Settings
+import pl.teczar.szuflada.data.SzufladaDatabase
+import java.text.Normalizer
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Odczyt biblioteki na Dysku: folder dnia, stronicowanie, pary audio–TXT/PDF.
+ *
+ * Folder dnia to `<rootFolderId>/<yyyy-MM-dd>`; szukamy go po nazwie, a gdy nie
+ * ma — tworzymy. Skan nigdy nie usuwa wpisów: niepełny wynik (błąd sieci,
+ * przerwane stronicowanie) nie oznacza, że plik zniknął.
+ */
+class LibraryScanner(
+    private val client: DriveClient,
+    private val db: SzufladaDatabase,
+    private val settings: Settings
+) {
+
+    /** Serializuje tworzenie folderów dnia w obrębie procesu. */
+    private val dayFolderLock = Mutex()
+
+    data class DayScan(
+        val date: String,
+        val dayFolderId: String?,
+        val files: List<DriveFile> = emptyList(),
+        val complete: Boolean = false,
+        val message: String? = null
+    )
+
+    data class Pairing(
+        val audio: DriveFile,
+        val txt: DriveFile?,
+        val pdf: DriveFile?,
+        val txtCandidates: List<DriveFile>,
+        val pdfCandidates: List<DriveFile>
+    ) {
+        val ambiguousTxt: Boolean get() = txt == null && txtCandidates.size > 1
+        val ambiguousPdf: Boolean get() = pdf == null && pdfCandidates.size > 1
+    }
+
+    data class LinkResult(
+        val linked: Boolean,
+        val fileId: String? = null,
+        val message: String? = null
+    )
+
+    // ------------------------------------------------------------- foldery
+
+    /**
+     * Zwraca ID folderu dnia, tworząc go, gdy nie istnieje.
+     *
+     * Tworzenie jest serializowane, bo dwie równoległe wysyłki (audio i TXT)
+     * sprawdzały folder w tej samej chwili, obie go nie widziały i każda
+     * zakładała własny — Drive pozwala na dwa foldery o identycznej nazwie.
+     */
+    suspend fun ensureDayFolder(rootFolderId: String, date: String, existingFolderId: String? = null): String {
+        require(date.matches(ISO_DATE)) { "Data folderu musi mieć postać yyyy-MM-dd." }
+        return dayFolderLock.withLock {
+            if (!existingFolderId.isNullOrBlank()) {
+                try {
+                    val existing = client.getFile(existingFolderId, "id,name,trashed,mimeType,parents")
+                    // Zapisany folder dnia mógł pochodzić z innej biblioteki — wtedy
+                    // nie wolno do niego pisać, bo pliki rozjadą się między rooty.
+                    if (!existing.trashed && existing.isFolder && rootFolderId in existing.parents) {
+                        return@withLock existing.id
+                    }
+                } catch (_: DriveException.NotFound) {
+                    // folder zniknął — szukamy po nazwie
+                }
+            }
+            findDayFolder(rootFolderId, date)?.let { return@withLock it.id }
+            val created = client.createFolder(date, rootFolderId)
+            // Inne urządzenie mogło zdążyć przed nami. Po utworzeniu wybieramy
+            // najstarszy folder dnia, a własny duplikat usuwamy, jeśli jest pusty.
+            val winner = findDayFolder(rootFolderId, date)
+            if (winner != null && winner.id != created.id) {
+                val children = listFolder(created.id)
+                if (children.files.isEmpty()) runCatching { client.trashFile(created.id) }
+                winner.id
+            } else {
+                created.id
+            }
+        }
+    }
+
+    /**
+     * Scala duplikaty folderów dnia: pliki przenosi do najstarszego, a puste
+     * duplikaty wysyła do kosza. Zwraca mapę „duplikat → folder kanoniczny”,
+     * żeby wołający poprawił `dayFolderId` w bazie.
+     */
+    suspend fun mergeDayDuplicates(rootFolderId: String): Map<String, String> {
+        val page = client.listAll(
+            DriveQuery.build(
+                DriveQuery.inParents(rootFolderId),
+                DriveQuery.folderOnly(),
+                DriveQuery.notTrashed()
+            ),
+            pageSize = 200,
+            maxPages = 3
+        )
+        val groups = page.files
+            .filter { it.isFolder && it.name.matches(ISO_DATE) }
+            .groupBy { it.name }
+        val merged = LinkedHashMap<String, String>()
+        for ((_, folders) in groups) {
+            if (folders.size < 2) continue
+            val sorted = folders.sortedWith(compareBy({ it.createdTime ?: "" }, { it.id }))
+            val canonical = sorted.first()
+            for (duplicate in sorted.drop(1)) {
+                val listing = listFolder(duplicate.id)
+                for (file in listing.files) {
+                    runCatching { client.moveFile(file.id, listOf(duplicate.id), canonical.id) }
+                }
+                val left = listFolder(duplicate.id)
+                if (left.files.isEmpty()) runCatching { client.trashFile(duplicate.id) }
+                merged[duplicate.id] = canonical.id
+            }
+        }
+        return merged
+    }
+
+    suspend fun findDayFolder(rootFolderId: String, date: String): DriveFile? {
+        val page = client.listFiles(
+            DriveQuery.build(
+                DriveQuery.inParents(rootFolderId),
+                DriveQuery.nameEquals(date),
+                DriveQuery.folderOnly(),
+                DriveQuery.notTrashed()
+            ),
+            pageSize = 20,
+            fields = "files(id,name,createdTime,parents,trashed,mimeType)"
+        )
+        val candidates = page.files.filter { it.isFolder && it.name == date }
+        if (candidates.isEmpty()) return null
+        // Dwie strony mogły utworzyć ten sam folder: wybieramy deterministycznie
+        // najstarszy, żeby oba urządzenia trafiły do tego samego miejsca.
+        return candidates.sortedWith(compareBy({ it.createdTime ?: "" }, { it.id })).first()
+    }
+
+    suspend fun listFolder(folderId: String): DayScanResult {
+        return try {
+            val page = client.listAll(
+                DriveQuery.build(DriveQuery.inParents(folderId), DriveQuery.notTrashed()),
+                pageSize = 200,
+                maxPages = 40
+            )
+            DayScanResult(page.files, page.nextPageToken == null, null)
+        } catch (e: DriveException) {
+            DayScanResult(emptyList(), false, e.message)
+        }
+    }
+
+    data class DayScanResult(
+        val files: List<DriveFile>,
+        val complete: Boolean,
+        val message: String?
+    )
+
+    /** Skan folderu dnia. Gdy `createIfMissing`, brak folderu nie jest błędem. */
+    suspend fun scanDay(
+        date: String,
+        rootFolderId: String,
+        existingFolderId: String? = null,
+        createIfMissing: Boolean = false
+    ): DayScan {
+        // Zapisany folder mógł zostać scalony i wyrzucony do kosza — wtedy
+        // wracamy do wyszukania po nazwie, inaczej skan czyta pustkę.
+        val usableExisting = existingFolderId?.takeIf { id ->
+            runCatching { !client.getFile(id, "id,trashed,mimeType").trashed }.getOrDefault(false)
+        }
+        val folderId = when {
+            !usableExisting.isNullOrBlank() -> usableExisting
+            else -> findDayFolder(rootFolderId, date)?.id
+                ?: if (createIfMissing) ensureDayFolder(rootFolderId, date) else null
+        } ?: return DayScan(date, null, emptyList(), true, null)
+        val listing = listFolder(folderId)
+        return DayScan(date, folderId, listing.files, listing.complete, listing.message)
+    }
+
+    // ------------------------------------------------------------- parowanie
+
+    /**
+     * Pary audio–TXT–PDF po pełnej nazwie bazowej: wielkość liter rozszerzenia
+     * jest ignorowana, nazwy porównujemy po normalizacji NFC (macOS zapisuje NFD).
+     */
+    fun pair(files: List<DriveFile>): List<Pairing> {
+        val audios = files.filter { DriveEntryKind.of(it) == DriveEntryKind.AUDIO }
+        val txts = files.filter { DriveEntryKind.of(it) == DriveEntryKind.TXT }
+            .groupBy { normalizeBase(it.name) }
+        val pdfs = files.filter { DriveEntryKind.of(it) == DriveEntryKind.PDF }
+            .groupBy { normalizeBase(it.name) }
+        return audios.map { audio ->
+            val key = normalizeBase(audio.name)
+            val txtCandidates = txts[key].orEmpty()
+            val pdfCandidates = pdfs[key].orEmpty()
+            Pairing(
+                audio = audio,
+                txt = txtCandidates.singleOrNull(),
+                pdf = pdfCandidates.singleOrNull(),
+                txtCandidates = txtCandidates,
+                pdfCandidates = pdfCandidates
+            )
+        }
+    }
+
+    fun normalizeBase(name: String): String {
+        val normalized = Normalizer.normalize(name, Normalizer.Form.NFC)
+        val dot = normalized.lastIndexOf('.')
+        return if (dot <= 0) normalized else normalized.substring(0, dot)
+    }
+
+    fun extensionLower(name: String): String {
+        val normalized = Normalizer.normalize(name, Normalizer.Form.NFC)
+        val dot = normalized.lastIndexOf('.')
+        return if (dot <= 0) "" else normalized.substring(dot + 1).lowercase(Locale.ROOT)
+    }
+
+    // ------------------------------------------------------------- łączenie
+
+    /** Odświeża jeden folder dnia i aktualizuje powiązania spotkania. */
+    suspend fun refreshMeeting(meeting: MeetingEntity): LinkResult {
+        val rootId = meeting.rootFolderId ?: settings.rootFolderId
+            ?: return LinkResult(false, null, "Nie wybrano folderu biblioteki.")
+        val scan = scanDay(
+            date = meeting.localStartDate,
+            rootFolderId = rootId,
+            existingFolderId = meeting.dayFolderId,
+            createIfMissing = false
+        )
+        if (scan.dayFolderId == null) {
+            return LinkResult(false, null, null)
+        }
+        if (scan.dayFolderId != meeting.dayFolderId) {
+            db.meetingDao().upsert(meeting.copy(dayFolderId = scan.dayFolderId))
+        }
+        if (!scan.complete) {
+            // Niepełny wynik nie może oznaczać usunięcia czegokolwiek.
+            return LinkResult(false, null, scan.message)
+        }
+        val byId = scan.files.associateBy { it.id }
+        updateAbsentFlags(meeting.id, byId)
+
+        // Plik z `appProperties.mid` sam mówi, do jakiego spotkania należy — także wtedy,
+        // gdy ma własną nazwę (PDF z Notes). Bez tego powiązanie zostawało tylko na urządzeniu,
+        // które plik przypisało, i drugie urządzenie widziało pustą zakładkę „Notatka PDF".
+        pl.teczar.szuflada.rec.RecLog.event(
+            "refresh.mid id=${meeting.id.take(8)} base=${meeting.baseName} files=" +
+                scan.files.joinToString(";") {
+                    "${it.name}=${it.id.take(8)}/${it.appProperties["mid"]?.take(8)}/${it.appProperties["role"]}"
+                }
+        )
+        // Jedno nagranie = jeden plik audio. Dwie kopie pod różnymi nazwami dają „skaczący" temat,
+        // bo import czyta nazwę pliku. Nic nie usuwamy — zapisujemy listę i pytamy człowieka.
+        val audioCopies = scan.files.filter { file ->
+            file.appProperties["mid"] == meeting.id &&
+                !file.trashed &&
+                extensionLower(file.name) == "m4a"
+        }.sortedByDescending { it.modifiedTime ?: "" }
+        pl.teczar.szuflada.data.AudioCopies.put(
+            meeting.id,
+            audioCopies.map {
+                pl.teczar.szuflada.data.AudioCopies.Copy(
+                    fileId = it.id,
+                    name = it.name,
+                    sizeBytes = it.sizeBytes ?: 0L,
+                    modifiedTime = it.modifiedTime.orEmpty()
+                )
+            }
+        )
+        var linkedByProperty = false
+        for (file in scan.files) {
+            if (file.appProperties["mid"] != meeting.id) continue
+            val role = when (extensionLower(file.name)) {
+                "txt" -> FileRole.TXT.name
+                "pdf" -> FileRole.PDF.name
+                else -> null
+            } ?: continue
+            // Pusty wiersz roli (bez pliku) nie może blokować podpięcia — blokuje tylko
+            // wiersz już powiązany z innym plikiem na Dysku.
+            val existingRow = db.fileDao().one(meeting.id, role)
+            // Powiązanie z plikiem, którego nie ma już w folderze dnia, jest martwe —
+            // nie może blokować pliku, który sam wskazuje to spotkanie przez `mid`.
+            val existingAlive = existingRow?.driveFileId?.let { byId.containsKey(it) } == true
+            if (existingRow?.driveFileId != null && existingAlive) {
+                pl.teczar.szuflada.rec.RecLog.event(
+                    "link.mid skip=${meeting.id.take(8)} role=$role existing=${existingRow.driveFileId?.take(8)}"
+                )
+                continue
+            }
+            if (existingRow?.driveFileId != null) {
+                // Wiersz wskazuje plik, którego nie ma w folderze — odpinamy, zanim podepniemy nowy.
+                db.fileDao().delete(meeting.id, role)
+            }
+            val result = linkFile(meeting, role, file, NameMode.CUSTOM.name, quiet = true)
+            pl.teczar.szuflada.rec.RecLog.event(
+                "link.mid result=${meeting.id.take(8)} role=$role linked=${result.linked} msg=${result.message}"
+            )
+            linkedByProperty = linkedByProperty || result.linked
+        }
+        val base = meeting.baseName
+        if (base.isNullOrBlank()) return LinkResult(linkedByProperty, null, null)
+        val pair = pair(scan.files).firstOrNull { normalizeBase(it.audio.name) == base }
+            ?: return LinkResult(false, null, null)
+        var linked = linkedByProperty
+        var message: String? = null
+        val txt = pair.txt
+        if (txt != null) {
+            val result = linkFile(meeting, FileRole.TXT.name, txt, NameMode.CURRENT.name, quiet = true)
+            linked = linked || result.linked
+            message = message ?: result.message
+        }
+        val pdf = pair.pdf
+        if (pdf != null) {
+            val result = linkFile(meeting, FileRole.PDF.name, pdf, NameMode.CURRENT.name, quiet = true)
+            linked = linked || result.linked
+            message = message ?: result.message
+        }
+        return LinkResult(linked, null, message)
+    }
+
+    /** Automatyczne dołączenie TXT (F08) — tylko jednoznaczna para. */
+    suspend fun autoLink(meetingId: String, role: String): LinkResult {
+        val meeting = db.meetingDao().byId(meetingId)
+            ?: return LinkResult(false, null, "Nie znaleziono spotkania.")
+        val rootId = meeting.rootFolderId ?: settings.rootFolderId
+            ?: return LinkResult(false, null, "Nie wybrano folderu biblioteki.")
+        val scan = scanDay(meeting.localStartDate, rootId, meeting.dayFolderId, createIfMissing = false)
+        if (scan.dayFolderId == null) {
+            return LinkResult(false, null, "Folder dnia nie istnieje jeszcze na Dysku.")
+        }
+        if (!scan.complete) {
+            return LinkResult(false, null, scan.message ?: "Nie udało się odczytać folderu dnia.")
+        }
+        val base = meeting.baseName
+            ?: return LinkResult(false, null, "Spotkanie nie ma jeszcze nazwy bazowej na Dysku.")
+        val pair = pair(scan.files).firstOrNull { normalizeBase(it.audio.name) == base }
+        if (pair == null) {
+            return LinkResult(false, null, "Nie znaleziono nagrania tego spotkania w folderze dnia.")
+        }
+        val candidates = if (role == FileRole.TXT.name) pair.txtCandidates else pair.pdfCandidates
+        val chosen = if (role == FileRole.TXT.name) pair.txt else pair.pdf
+        if (chosen == null) {
+            return when {
+                candidates.size > 1 -> LinkResult(
+                    false,
+                    null,
+                    "W folderze dnia jest kilka plików o tej nazwie bazowej. Wybierz właściwy ręcznie."
+                )
+
+                else -> LinkResult(false, null, "Brak pliku pasującego do nazwy nagrania.")
+            }
+        }
+        return linkFile(meeting, role, chosen, NameMode.CURRENT.name, quiet = false)
+    }
+
+    private suspend fun linkFile(
+        meeting: MeetingEntity,
+        role: String,
+        file: DriveFile,
+        nameMode: String,
+        quiet: Boolean
+    ): LinkResult {
+        val existing = db.fileDao().one(meeting.id, role)
+        if (existing?.driveFileId == file.id) {
+            db.fileDao().upsert(existing.copy(absent = false, version = file.version, displayName = file.name))
+            return LinkResult(false, file.id, null)
+        }
+        if (existing?.driveFileId != null) {
+            return LinkResult(
+                false,
+                null,
+                "Spotkanie ma już inny plik w roli $role. Odłącz go przed połączeniem nowego."
+            )
+        }
+        val takenBy = db.fileDao().byDriveId(file.id).firstOrNull {
+            it.role == role && it.meetingId != meeting.id
+        }
+        if (takenBy != null) {
+            return LinkResult(
+                false,
+                null,
+                "Ten plik jest już dołączony do innego spotkania. Jeden plik może mieć jedno przypisanie."
+            )
+        }
+        db.fileDao().upsert(
+            MeetingFileEntity(
+                meetingId = meeting.id,
+                role = role,
+                driveFileId = file.id,
+                parentId = file.parents.firstOrNull(),
+                version = file.version,
+                sizeBytes = file.sizeBytes ?: 0L,
+                sha256 = null,
+                localPath = null,
+                nameMode = nameMode,
+                displayName = file.name,
+                linkedAt = System.currentTimeMillis(),
+                verifiedAt = System.currentTimeMillis(),
+                origin = "DRIVE",
+                absent = false
+            )
+        )
+        return LinkResult(true, file.id, if (quiet) null else null)
+    }
+
+    private suspend fun updateAbsentFlags(meetingId: String, remoteById: Map<String, DriveFile>) {
+        val rows = db.fileDao().forMeeting(meetingId)
+        for (row in rows) {
+            val id = row.driveFileId ?: continue
+            val remote = remoteById[id]
+            if (remote == null) {
+                if (!row.absent) db.fileDao().upsert(row.copy(absent = true))
+            } else {
+                val updated = row.copy(
+                    absent = false,
+                    version = remote.version,
+                    displayName = remote.name,
+                    sizeBytes = remote.sizeBytes ?: row.sizeBytes
+                )
+                if (updated != row) db.fileDao().upsert(updated)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- ostatnie pliki
+
+    /**
+     * Pliki ostatnio otwierane na koncie, posortowane po `viewedByMeTime`.
+     * Kolejne strony pobieramy, gdy poprzednie nie mają pasującego rozszerzenia.
+     */
+    suspend fun recentFiles(kind: DriveEntryKind, limit: Int = 20): List<DriveFile> {
+        val accepted = when (kind) {
+            DriveEntryKind.TXT -> setOf("txt")
+            DriveEntryKind.PDF -> setOf("pdf")
+            DriveEntryKind.AUDIO -> setOf("m4a", "aac", "mp4", "wav", "opus")
+            else -> emptySet()
+        }
+        if (accepted.isEmpty()) return emptyList()
+        val out = ArrayList<DriveFile>()
+        var token: String? = null
+        var pages = 0
+        do {
+            val page = client.listFiles(
+                DriveQuery.build(DriveQuery.userFilesNoShortcuts(), "viewedByMeTime != null"),
+                pageToken = token,
+                pageSize = 100,
+                orderBy = "viewedByMeTime desc",
+                fields = DriveClient.LIST_FIELDS
+            )
+            for (file in page.files) {
+                if (file.viewedByMeTime == null) continue
+                if (extensionLower(file.name) !in accepted) continue
+                // Odrzucamy `x.txt.gif` i inne podwójne rozszerzenia: liczy się końcowe.
+                out += file
+                if (out.size >= limit) return out
+            }
+            token = page.nextPageToken
+            pages++
+        } while (token != null && pages < 10)
+        return out
+    }
+
+    private companion object {
+        val ISO_DATE = Regex("""\d{4}-\d{2}-\d{2}""")
+    }
+}

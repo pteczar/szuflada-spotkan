@@ -1,0 +1,327 @@
+package pl.teczar.szuflada.ui.settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.drive.CreateResult
+import pl.teczar.szuflada.drive.FolderEntry
+import pl.teczar.szuflada.drive.FolderNames
+import pl.teczar.szuflada.drive.NameCheck
+import pl.teczar.szuflada.drive.RootVerdict
+import pl.teczar.szuflada.ui.theme.SzufladaColors
+
+/**
+ * Przeglądarka folderów Dysku: wejście w podfoldery, utworzenie folderu,
+ * wybór folderu biblioteki, odłączenie i bezpieczne usunięcie pustego folderu.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FolderBrowserScreen(onBack: () -> Unit, onDone: () -> Unit) {
+    val drive = ServiceLocator.drive
+    val settings = ServiceLocator.settings
+    val scope = rememberCoroutineScope()
+
+    var stack by remember { mutableStateOf(listOf(FolderEntry("root", "Mój Dysk"))) }
+    var folders by remember { mutableStateOf(emptyList<FolderEntry>()) }
+    var nextPage by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    var showCreate by remember { mutableStateOf(false) }
+    var conflict by remember { mutableStateOf<FolderEntry?>(null) }
+    var unlinked by remember { mutableStateOf<FolderEntry?>(null) }
+    var showTrash by remember { mutableStateOf(false) }
+
+    val current = stack.last()
+    val isLibraryRoot = settings.rootFolderId == current.id
+
+    fun load(parentId: String, token: String? = null, append: Boolean = false) {
+        scope.launch {
+            loading = !append
+            if (!append) error = null
+            val page = drive.browseFolders(parentId, token)
+            if (page == null) {
+                if (!append) error = "Nie udało się odczytać folderów."
+                loading = false
+                return@launch
+            }
+            folders = if (append) folders + page.folders else page.folders
+            nextPage = page.nextPageToken
+            loading = false
+        }
+    }
+
+    LaunchedEffect(current.id) { load(current.id) }
+
+    fun open(entry: FolderEntry) {
+        stack = stack + entry
+        folders = emptyList()
+        nextPage = null
+        note = null
+        load(entry.id)
+    }
+
+    BackHandler(enabled = stack.size > 1) {
+        stack = stack.dropLast(1)
+        load(stack.last().id)
+    }
+
+    Scaffold(
+        containerColor = SzufladaColors.Surface,
+        topBar = {
+            TopAppBar(
+                title = { Text("Folder biblioteki") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Wróć")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = SzufladaColors.Surface)
+            )
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                stack.forEachIndexed { index, crumb ->
+                    if (index > 0) Text(" › ", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = crumb.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (index == stack.lastIndex) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable(enabled = index != stack.lastIndex) {
+                            stack = stack.take(index + 1)
+                            load(crumb.id)
+                        }.padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            HorizontalDivider()
+
+            when {
+                loading -> Text("Wczytywanie…", modifier = Modifier.padding(vertical = 24.dp))
+                error != null -> Column {
+                    Text(error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 12.dp))
+                    OutlinedButton(onClick = { load(current.id) }) { Text("Ponów") }
+                }
+                folders.isEmpty() -> Text("Brak podfolderów", modifier = Modifier.padding(vertical = 24.dp))
+                else -> LazyColumn(Modifier.weight(1f)) {
+                    items(folders, key = { it.id }) { folder ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable { open(folder) }.padding(vertical = 14.dp)
+                        ) {
+                            Text(folder.name, style = MaterialTheme.typography.bodyLarge)
+                        }
+                        HorizontalDivider()
+                    }
+                    if (nextPage != null) {
+                        item {
+                            TextButton(onClick = { load(current.id, nextPage, append = true) }) {
+                                Text("Wczytaj więcej")
+                            }
+                        }
+                    }
+                }
+            }
+
+            note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 6.dp)) }
+            Spacer(Modifier.height(6.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            when (val verdict = drive.libraryVerdict(current.id)) {
+                                is RootVerdict.Ok -> {
+                                    val ok = drive.applyLibraryRoot(verdict.entry)
+                                    note = if (ok) "Biblioteka ustawiona na „${verdict.entry.name}”." else drive.lastMessage.value
+                                    if (ok) onDone()
+                                }
+                                is RootVerdict.Reject -> note = verdict.message
+                            }
+                            busy = false
+                        }
+                    },
+                    enabled = !busy && !isLibraryRoot
+                ) { Text(if (isLibraryRoot) "To jest folder biblioteki" else "Wybierz ten folder") }
+
+                OutlinedButton(onClick = { showCreate = true }, enabled = !busy) { Text("Nowy folder") }
+            }
+
+            if (isLibraryRoot || unlinked != null) {
+                Spacer(Modifier.height(4.dp))
+                TextButton(
+                    onClick = {
+                        if (unlinked == null) {
+                            scope.launch {
+                                drive.detachLibraryRoot()
+                                unlinked = current
+                                note = "Folder odłączony. Pliki na Dysku zostały nietknięte."
+                            }
+                        } else {
+                            showTrash = true
+                        }
+                    },
+                    enabled = !busy
+                ) {
+                    Text(if (unlinked == null) "Odłącz folder biblioteki" else "Usuń pusty folder z Dysku")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+
+    if (showCreate) {
+        var name by remember { mutableStateOf("") }
+        val check = FolderNames.check(name)
+        AlertDialog(
+            onDismissRequest = { showCreate = false },
+            title = { Text("Nowy folder") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Nazwa folderu") },
+                        singleLine = true
+                    )
+                    if (name.isNotEmpty() && check !is NameCheck.Ok) {
+                        Text(
+                            FolderNames.message(check),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = check is NameCheck.Ok && !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            when (val result = drive.createFolderInDrive(current.id, name)) {
+                                is CreateResult.Created -> {
+                                    showCreate = false
+                                    open(result.folder)
+                                }
+                                is CreateResult.Conflict -> {
+                                    showCreate = false
+                                    conflict = result.existing
+                                }
+                                null -> {
+                                    showCreate = false
+                                    note = drive.lastMessage.value
+                                }
+                            }
+                            busy = false
+                        }
+                    }
+                ) { Text("Utwórz") }
+            },
+            dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Anuluj") } }
+        )
+    }
+
+    conflict?.let { existing ->
+        AlertDialog(
+            onDismissRequest = { conflict = null },
+            title = { Text("Folder już istnieje") },
+            text = { Text("W tym miejscu jest już folder „${existing.name}”. Nie tworzę drugiego o tej samej nazwie.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    conflict = null
+                    open(existing)
+                }) { Text("Użyj istniejącego") }
+            },
+            dismissButton = { TextButton(onClick = { conflict = null }) { Text("Anuluj") } }
+        )
+    }
+
+    if (showTrash) {
+        val target = unlinked
+        var typed by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showTrash = false },
+            title = { Text("Usunąć folder z Dysku?") },
+            text = {
+                Column {
+                    Text(
+                        "Folder trafi do kosza Dysku. Wpisz jego nazwę, aby potwierdzić: „${target?.name}”.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = typed,
+                        onValueChange = { typed = it },
+                        label = { Text("Nazwa folderu") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = target != null,
+                    onClick = {
+                        scope.launch {
+                            val failure = drive.trashLibraryFolder(target!!, typed)
+                            showTrash = false
+                            if (failure == null) {
+                                unlinked = null
+                                note = "Folder przeniesiony do kosza."
+                            } else {
+                                note = failure
+                            }
+                        }
+                    }
+                ) { Text("Usuń") }
+            },
+            dismissButton = { TextButton(onClick = { showTrash = false }) { Text("Anuluj") } }
+        )
+    }
+}

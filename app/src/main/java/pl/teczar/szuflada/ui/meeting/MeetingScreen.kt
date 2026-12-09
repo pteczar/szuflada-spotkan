@@ -1,0 +1,726 @@
+package pl.teczar.szuflada.ui.meeting
+
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import pl.teczar.szuflada.data.FileRole
+import pl.teczar.szuflada.data.MeetingFileEntity
+import pl.teczar.szuflada.playback.PlaybackController
+import pl.teczar.szuflada.ui.components.DividerSoft
+import pl.teczar.szuflada.ui.components.EmptyBlock
+import pl.teczar.szuflada.ui.components.MetaText
+import pl.teczar.szuflada.ui.components.PrimaryAction
+import pl.teczar.szuflada.ui.components.QuoteCard
+import pl.teczar.szuflada.ui.components.SecondaryAction
+import pl.teczar.szuflada.ui.components.StatusChip
+import pl.teczar.szuflada.ui.components.ChipTone
+import pl.teczar.szuflada.ui.components.SzufladaTabs
+import pl.teczar.szuflada.ui.components.TimeText
+import pl.teczar.szuflada.ui.library.formatDuration
+import pl.teczar.szuflada.ui.theme.SzufladaColors
+import java.io.File
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MeetingScreen(
+    vm: MeetingViewModel,
+    onBack: () -> Unit,
+    promptTopic: Boolean = false,
+    focusOrdinal: Int? = null
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var tab by remember { mutableStateOf(0) }
+    var pendingOrdinal by remember { mutableStateOf<Int?>(null) }
+
+    val meeting = state.meeting
+    val audio = state.detail?.file(FileRole.AUDIO)
+
+    LaunchedEffect(focusOrdinal, meeting?.id) {
+        if (focusOrdinal != null) {
+            tab = 1
+            pendingOrdinal = focusOrdinal
+        }
+    }
+
+    LaunchedEffect(promptTopic, meeting?.id) {
+        if (promptTopic && meeting != null && meeting.topic.isNullOrBlank()) vm.openTopicDialog()
+    }
+
+    // Cykliczny zapis pozycji i odświeżanie licznika.
+    LaunchedEffect(meeting?.id) {
+        while (true) {
+            delay(1000)
+            vm.tick()
+            if (PlaybackController.isPlaying()) {
+                vm.persistPosition()
+            }
+        }
+    }
+
+    DisposableEffect(meeting?.id) {
+        onDispose { vm.savePositionNow() }
+    }
+
+    Scaffold(
+        containerColor = SzufladaColors.Surface,
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = { vm.savePositionNow(); onBack() }) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Wróć do szuflady")
+                    }
+                },
+                title = { Text("Spotkanie", style = MaterialTheme.typography.titleLarge) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = SzufladaColors.Surface)
+            )
+        }
+    ) { padding ->
+        if (meeting == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text("Nie znaleziono spotkania.")
+            }
+            return@Scaffold
+        }
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            // Komunikat jako trwały baner, nie snackbar: snackbar bywa pomijany przez uiautomator
+            // i w testach odbiorczych wygląda jak cisza.
+            // Nazwa nadpisana przez drugie urządzenie: mówimy o tym wprost i dajemy cofnięcie.
+            state.topicNotice?.let { notice ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(SzufladaColors.Highlight)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val conflict = notice.kind == pl.teczar.szuflada.data.TopicNotices.KIND_CONF
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (conflict) "Ta nazwa jest inna na drugim urządzeniu"
+                            else "Temat zmieniono na innym urządzeniu",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            (if (conflict) "Tam: " else "Było: ") +
+                                (if (conflict) notice.current else notice.previous),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (conflict) {
+                        TextButton(onClick = { vm.useTheirTopic() }) { Text("Użyj tamtej") }
+                        TextButton(onClick = { vm.keepMyTopic() }) { Text("Zostaw moją") }
+                    } else {
+                        TextButton(onClick = { vm.revertTopicNotice() }) { Text("Cofnij") }
+                        TextButton(onClick = { vm.dismissTopicNotice() }) { Text("OK") }
+                    }
+                }
+            }
+            // Duplikat nagrania: pytamy, nigdy nie usuwamy po cichu (decyzja właściciela).
+            if (state.audioCopies.size > 1) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(SzufladaColors.Highlight)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        "To nagranie jest na Dysku dwa razy",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        "Zostaw jedną kopię — druga pójdzie do kosza dopiero po Twoim kliknięciu.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    state.audioCopies.forEach { copy ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    copy.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2
+                                )
+                                Text(
+                                    "%.1f MB".format(copy.sizeBytes / 1_048_576.0) +
+                                        if (copy.modifiedTime.isNotBlank()) " · " + copy.modifiedTime.take(10) else "",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            TextButton(onClick = { vm.discardAudioCopy(copy.fileId) }) {
+                                Text("Do kosza")
+                            }
+                        }
+                    }
+                    TextButton(
+                        onClick = { vm.keepAudioCopies() },
+                        modifier = Modifier.align(Alignment.End)
+                    ) { Text("Zostaw obie") }
+                }
+            }
+            state.message?.let { text ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(SzufladaColors.Highlight)
+                        .clickable { vm.clearMessage() }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text("OK", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                MetaText(vm.dayLabel() + " · " + vm.hoursLabel())
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        pl.teczar.szuflada.text.NameBuilder.displayTitle(meeting.topic, meeting.baseName),
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                TextButton(onClick = { vm.openTopicDialog() }) { Text("Zmień temat") }
+                if (meeting.interrupted) {
+                    StatusChip("Nagranie przerwane — zapisana część jest dostępna", ChipTone.WARN)
+                    Spacer(Modifier.height(8.dp))
+                }
+                PlayerCard(
+                    state,
+                    vm::togglePlayback,
+                    vm::seekTo,
+                    vm::pinAudio,
+                    vm::unpinAudio,
+                    vm::savePositionNow,
+                    vm::retryUpload,
+                    onDeleteEntry = { vm.deleteEntry { onBack() } }
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            SzufladaTabs(
+                tabs = listOf("Podsumowanie", "Transkrypt", "Notatka PDF"),
+                selectedIndex = tab,
+                onSelect = { tab = it },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            when (tab) {
+                0 -> SummaryTab(
+                    state = state,
+                    onPlayQuote = { ms -> vm.seekTo(ms); PlaybackController.play() },
+                    onAddTxt = { vm.openTxtPicker() },
+                    onRebuild = { vm.buildSummaryNow() }
+                )
+                1 -> TranscriptTab(
+                    state = state,
+                    pendingOrdinal = pendingOrdinal,
+                    onConsumed = { pendingOrdinal = null },
+                    scrollToOrdinal = focusOrdinal,
+                    onPlaySegment = { ms -> vm.seekTo(ms); PlaybackController.play() },
+                    onAddTxt = { vm.openTxtPicker() }
+                )
+                else -> PdfTab(
+                    file = state.detail?.file(FileRole.PDF),
+                    onAddPdf = { vm.openPdfPicker() },
+                    vm = vm
+                )
+            }
+        }
+    }
+
+    if (state.topicDialog) {
+        TopicDialog(
+            initial = meeting?.topic.orEmpty(),
+            fullNamePreview = buildNamePreview(meeting),
+            onDismiss = vm::closeTopicDialog,
+            onSave = vm::saveTopic
+        )
+    }
+
+    state.picker?.let { role ->
+        AlertDialog(
+            onDismissRequest = { vm.closePicker() },
+            title = { Text(if (role == "PDF") "Dodaj notatkę PDF" else "Dołącz transkrypt z Dysku") },
+            text = {
+                Column {
+                    MetaText("Ostatnie na Dysku · tylko .${role.lowercase()} · od ostatnio otwartych")
+                    Spacer(Modifier.height(8.dp))
+                    if (state.pickerFiles.isEmpty()) {
+                        MetaText("Brak plików. Możesz poszukać w folderze dnia.")
+                    } else {
+                        state.pickerFiles.take(12).forEach { file ->
+                            Column(
+                                Modifier.fillMaxWidth().clickable { vm.linkChosenFile(file) }.padding(vertical = 12.dp)
+                            ) {
+                                Text(file.name, style = MaterialTheme.typography.bodyLarge)
+                                MetaText((file.modifiedTime ?: file.viewedByMeTime ?: "").take(10))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.closePicker()
+                    if (role == "PDF") vm.linkPdf() else vm.linkTxt()
+                }) { Text("Szukaj w folderze dnia") }
+            },
+            dismissButton = { TextButton(onClick = { vm.closePicker() }) { Text("Anuluj") } }
+        )
+    }
+
+    state.conflict?.let { conflict ->
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("Dwie pozycje odsłuchu") },
+            text = {
+                Column {
+                    MetaText("To urządzenie: ${formatDuration(conflict.positionMs)} (${conflict.deviceId.take(6)})")
+                    MetaText("Drugie urządzenie: ${formatDuration(conflict.remotePositionMs ?: 0)}")
+                    Spacer(Modifier.height(8.dp))
+                    Text("Wybierz punkt wznowienia. Obie propozycje zostaną zachowane.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.resolveConflict(useLocal = true) }) { Text("To urządzenie") }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.resolveConflict(useLocal = false) }) { Text("Drugie urządzenie") }
+            }
+        )
+    }
+
+    state.pdfSuggestion?.let { s ->
+        AlertDialog(
+            onDismissRequest = { vm.dismissPdfSuggestion() },
+            title = { Text("Temat z notatki PDF") },
+            text = {
+                Column {
+                    MetaText("W folderze nagrania jest plik ${s.pdfName}.")
+                    Spacer(Modifier.height(8.dp))
+                    Text("Teraz: ${s.currentTopic ?: "Bez tematu"}")
+                    Text("Propozycja: ${s.proposedTopic}", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.applyPdfTopic(true, s) }) { Text("Użyj nazwy PDF") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { vm.openTopicDialog(); vm.dismissPdfSuggestion() }) { Text("Edytuj temat") }
+                    TextButton(onClick = { vm.applyPdfTopic(false, s) }) { Text("Pomiń") }
+                }
+            }
+        )
+    }
+}
+
+private fun buildNamePreview(m: pl.teczar.szuflada.data.MeetingEntity?): String {
+    if (m == null) return ""
+    return runCatching {
+        pl.teczar.szuflada.text.NameBuilder.baseName(m.startUtcMs, m.endUtcMs, m.zoneId, m.topic)
+    }.getOrDefault("")
+}
+
+@Composable
+private fun PlayerCard(
+    state: MeetingUiState,
+    onToggle: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onPin: () -> Unit,
+    onUnpin: () -> Unit,
+    onSave: () -> Unit,
+    onRetry: () -> Unit,
+    onDeleteEntry: () -> Unit
+) {
+    val duration = maxOf(state.durationMs, state.meeting?.durationMs ?: 0L)
+    var sliderValue by remember(state.positionMs, duration) { mutableLongStateOf(state.positionMs) }
+    val audio = state.detail?.file(FileRole.AUDIO)
+    val sourceLabel = when {
+        audio?.absent == true -> "Nagranie usunięte z Dysku"
+        audio?.localPath != null -> "Odsłuch z urządzenia"
+        audio?.driveFileId != null -> "Odsłuch z Dysku"
+        else -> "Brak nagrania"
+    }
+
+    var askDelete by remember { mutableStateOf(false) }
+    if (askDelete) {
+        AlertDialog(
+            onDismissRequest = { askDelete = false },
+            title = { Text("Usunąć wpis?") },
+            text = { MetaText("Nagrania nie ma już na Dysku. Zniknie też transkrypt i notatka z tego urządzenia.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askDelete = false
+                    onDeleteEntry()
+                }) { Text("Usuń wpis") }
+            },
+            dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Anuluj") } }
+        )
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(SzufladaColors.Highlight, RoundedCornerShape(12.dp))
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = { if (audio?.absent != true) onToggle() },
+                modifier = Modifier.width(56.dp).heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (state.playing) "Wstrzymaj odtwarzanie" else "Odtwórz nagranie"
+                )
+            }
+            TimeText(formatDuration(state.positionMs))
+            Text(" / ", color = SzufladaColors.InkMuted)
+            TimeText(formatDuration(duration))
+            Spacer(Modifier.width(12.dp))
+            MetaText(sourceLabel, Modifier.weight(1f))
+        }
+        if (audio?.absent == true) {
+            TextButton(onClick = { askDelete = true }) { Text("Usuń wpis") }
+        }
+        Slider(
+            value = if (duration > 0) (sliderValue.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+            onValueChange = { sliderValue = (it * duration).toLong() },
+            onValueChangeFinished = { onSeek(sliderValue); onSave() }
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SecondaryAction("−15 s", { onSeek((state.positionMs - 15_000).coerceAtLeast(0)) })
+            SecondaryAction("+15 s", { onSeek(state.positionMs + 15_000) })
+            if (audio?.verifiedAt == null && audio?.localPath != null) {
+                if (state.authExpired) {
+                    // Ponawianie nic nie da, dopóki użytkownik nie połączy Dysku ponownie.
+                    MetaText(
+                        "Sesja Google wygasła. Połącz Dysk ponownie w Ustawieniach.",
+                        Modifier.weight(1f)
+                    )
+                } else {
+                    SecondaryAction("Ponów wysyłkę", onRetry)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (audio?.origin == "PIN" || audio?.localPath != null && audio.driveFileId != null) {
+                SecondaryAction("Usuń pobraną kopię", onUnpin)
+            } else {
+                SecondaryAction("Zachowaj offline", onPin)
+            }
+        }
+        if (state.meeting != null && state.positionMs > 0 && !state.playing) {
+            SecondaryAction("Wznów od ${formatDuration(state.positionMs)}", {
+                onSeek(state.positionMs)
+                onToggle()
+            })
+        }
+    }
+}
+
+@Composable
+private fun SummaryTab(
+    state: MeetingUiState,
+    onPlayQuote: (Long) -> Unit,
+    onAddTxt: () -> Unit,
+    onRebuild: () -> Unit
+) {
+    val segments = state.detail?.segments.orEmpty()
+    val hasTxt = state.detail?.hasTxt == true
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!hasTxt) {
+            item {
+                EmptyBlock(
+                    // Osobny stan dla podsumowania: bez TXT nie ma z czego go zbudować,
+                    // ale użytkownik musi wiedzieć, że brakuje transkryptu, nie streszczenia.
+                    title = "Brak podsumowania",
+                    detail = "Podsumowanie powstaje z transkryptu. Dodaj plik TXT z Dysku, aby zobaczyć cytaty i streszczenie.",
+                    actionLabel = "Dodaj transkrypt",
+                    onAction = onAddTxt
+                )
+            }
+        } else if (segments.isEmpty() || state.quotes.isEmpty()) {
+            item { EmptyBlock(title = "Transkrypt nie zawiera tekstu") }
+        } else {
+            item {
+                Text("Wybrane fragmenty", style = MaterialTheme.typography.titleMedium)
+            }
+            items(state.quotes, key = { it.ordinal }) { quote ->
+                QuoteCard(
+                    time = quote.startMs?.let { formatDuration(it) },
+                    text = quote.text,
+                    onClick = quote.startMs?.let { ms -> { onPlayQuote(ms) } }
+                )
+            }
+            item {
+                Spacer(Modifier.height(8.dp))
+                SecondaryAction("Odśwież podsumowanie", onRebuild)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranscriptTab(
+    state: MeetingUiState,
+    pendingOrdinal: Int?,
+    onConsumed: () -> Unit,
+    scrollToOrdinal: Int? = null,
+    onPlaySegment: (Long) -> Unit,
+    onAddTxt: () -> Unit
+) {
+    val segments = state.detail?.segments.orEmpty()
+    val hasTxt = state.detail?.hasTxt == true
+    if (!hasTxt) {
+        Column(Modifier.padding(16.dp)) {
+            EmptyBlock(
+                title = "Brak transkryptu",
+                detail = "Transkrypt pojawi się po dodaniu pliku TXT z Dysku.",
+                actionLabel = "Dodaj transkrypt",
+                onAction = onAddTxt
+            )
+        }
+        return
+    }
+    if (segments.isEmpty()) {
+        Column(Modifier.padding(16.dp)) {
+            EmptyBlock(title = "Transkrypt nie zawiera tekstu")
+        }
+        return
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(scrollToOrdinal, segments.size) {
+        val target = scrollToOrdinal ?: return@LaunchedEffect
+        val index = segments.indexOfFirst { it.ordinal == target }
+        if (index >= 0) listState.animateScrollToItem(index)
+    }
+    LazyColumn(state = listState, contentPadding = PaddingValues(16.dp)) {
+        items(segments, key = { it.ordinal }) { segment ->
+            val highlighted = segment.ordinal == pendingOrdinal
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(if (highlighted) SzufladaColors.Highlight else Color.Transparent)
+                    .padding(vertical = 10.dp, horizontal = if (highlighted) 8.dp else 0.dp)
+            ) {
+                Column(Modifier.width(84.dp)) {
+                    if (segment.startMs != null) {
+                        TextButton(
+                            onClick = { onPlaySegment(segment.startMs!!) },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text(
+                                formatDuration(segment.startMs!!),
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    } else {
+                        MetaText("—")
+                    }
+                }
+                Text(segment.rawText, style = MaterialTheme.typography.bodyLarge)
+            }
+            DividerSoft()
+        }
+    }
+}
+
+@Composable
+private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingViewModel) {
+    var zoom by remember { mutableStateOf(1f) }
+    val context = LocalContext.current
+    var localFile by remember(file?.driveFileId, file?.localPath) { mutableStateOf(file?.localPath) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    if (file == null) {
+        Column(Modifier.padding(16.dp)) {
+            EmptyBlock(
+                title = "Brak notatki PDF",
+                detail = "Dodaj PDF z Dysku albo udostępnij notatkę z BOOX Notes.",
+                actionLabel = "Dodaj PDF",
+                onAction = onAddPdf
+            )
+        }
+        return
+    }
+
+    LaunchedEffect(file.driveFileId, file.localPath) {
+        if (localFile == null && file.driveFileId != null) {
+            loading = true
+            runCatching { vm.downloadPdf() }
+                .onSuccess { localFile = it?.absolutePath }
+                .onFailure { error = it.message }
+            loading = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MetaText(file.displayName ?: "Notatka PDF", Modifier.weight(1f))
+            SecondaryAction("−", { zoom = (zoom - 0.5f).coerceAtLeast(1f) })
+            Spacer(Modifier.width(4.dp))
+            SecondaryAction("+", { zoom = (zoom + 0.5f).coerceAtMost(3f) })
+        }
+        when {
+            loading -> MetaText("Pobieranie PDF z Dysku…", Modifier.padding(16.dp))
+            error != null -> EmptyBlock("Nie udało się otworzyć PDF", error, "Ponów", onAddPdf, Modifier.padding(16.dp))
+            localFile == null -> EmptyBlock("PDF jest tylko na Dysku", "Dotknij Dodaj PDF, aby pobrać plik.", null, null)
+            else -> PdfPages(File(localFile!!), zoom)
+        }
+    }
+}
+
+@Composable
+private fun PdfPages(file: File, zoom: Float) {
+    var pageCount by remember(file) { mutableStateOf(0) }
+    LaunchedEffect(file) {
+        pageCount = runCatching {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { it.pageCount }
+            }
+        }.getOrDefault(0)
+    }
+    val hScroll = rememberScrollState()
+    if (pageCount == 0) {
+        EmptyBlock("Nie udało się odczytać PDF", "Plik może być uszkodzony lub chroniony hasłem.")
+        return
+    }
+    Column(Modifier.horizontalScroll(hScroll)) {
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items((0 until pageCount).toList()) { index ->
+                PdfPage(file, index, zoom)
+                MetaText("Strona ${index + 1} z $pageCount", Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+private const val MAX_PAGE_PIXELS = 8_000_000.0
+
+@Composable
+private fun PdfPage(file: File, index: Int, zoom: Float) {
+    val bitmap by produceState<Bitmap?>(null, file, index, zoom) {
+        value = runCatching {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    renderer.openPage(index).use { page ->
+                        // Ograniczenie pamięci na BOOX: max ~8 mln pikseli na stronę.
+                        val area = page.width.toDouble() * page.height.toDouble()
+                        val maxScale = kotlin.math.sqrt(MAX_PAGE_PIXELS / area.coerceAtLeast(1.0))
+                        val scale = (1.4f * zoom).coerceAtMost(maxScale.toFloat()).coerceAtLeast(0.5f)
+                        val width = (page.width * scale).toInt().coerceAtLeast(320)
+                        val height = (page.height * scale).toInt().coerceAtLeast(320)
+                        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(android.graphics.Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bmp
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+    val bmp = bitmap
+    if (bmp != null) {
+        Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = "Strona ${index + 1} notatki PDF",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxWidth(0.5f * zoom).background(Color.White)
+        )
+    } else {
+        Box(Modifier.fillMaxWidth().height(240.dp).background(SzufladaColors.Highlight))
+    }
+}
+
+@Composable
+private fun TopicDialog(
+    initial: String,
+    fullNamePreview: String,
+    onDismiss: () -> Unit,
+    onSave: (String?) -> Unit
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Jaki był temat spotkania?") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Temat") },
+                    singleLine = true
+                )
+                Spacer(Modifier.height(8.dp))
+                MetaText("Nazwa pliku: $fullNamePreview")
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(text.ifBlank { null }) }) { Text("Zapisz temat") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Pomiń") } }
+    )
+}
