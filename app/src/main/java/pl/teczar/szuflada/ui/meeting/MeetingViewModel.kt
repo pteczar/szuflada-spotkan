@@ -195,6 +195,11 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
     private fun maybeLoadPlayer(detail: MeetingDetail?) {
         if (detail == null) return
         val audio = detail.file(FileRole.AUDIO) ?: return
+        pl.teczar.szuflada.rec.RecLog.event(
+            "player.src",
+            "mid=$meetingId local=${audio.localPath} exists=${audio.localPath?.let { java.io.File(it).exists() }} " +
+                "absent=${audio.absent} fid=${audio.driveFileId} origin=${audio.origin}"
+        )
         if (pl.teczar.szuflada.playback.PlaybackController.currentMeetingId() == meetingId) return
         val start = detail.playback?.positionMs ?: 0L
         pl.teczar.szuflada.playback.PlaybackController.load(

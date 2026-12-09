@@ -470,9 +470,15 @@ private fun PlayerCard(
     val duration = maxOf(state.durationMs, state.meeting?.durationMs ?: 0L)
     var sliderValue by remember(state.positionMs, duration) { mutableLongStateOf(state.positionMs) }
     val audio = state.detail?.file(FileRole.AUDIO)
+    // Kopia lokalna może być jedyną — wtedy można grać mimo braku pliku na Dysku.
+    val localFile = remember(audio?.localPath) {
+        audio?.localPath?.let { java.io.File(it) }?.takeIf { it.exists() && it.length() > 0 }
+    }
+    val canPlay = localFile != null || (audio?.absent != true && audio?.driveFileId != null)
     val sourceLabel = when {
-        audio?.absent == true -> "Nagranie usunięte z Dysku"
-        audio?.localPath != null -> "Odsłuch z urządzenia"
+        localFile != null && audio?.absent == true -> "Odsłuch z urządzenia (brak na Dysku)"
+        audio?.absent == true && localFile == null -> "Nagranie usunięte z Dysku"
+        localFile != null -> "Odsłuch z urządzenia"
         audio?.driveFileId != null -> "Odsłuch z Dysku"
         else -> "Brak nagrania"
     }
@@ -527,7 +533,7 @@ private fun PlayerCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
-                onClick = { if (audio?.absent != true) onToggle() },
+                onClick = { if (canPlay) onToggle() },
                 modifier = Modifier
                     .size(48.dp)
                     .border(1.dp, SzufladaColors.BorderStrong, RoundedCornerShape(24.dp))
@@ -579,15 +585,19 @@ private fun PlayerCard(
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (audio?.origin == "PIN" || audio?.localPath != null && audio.driveFileId != null) {
-                SecondaryAction("Usuń pobraną kopię", onUnpin)
-            } else {
-                SecondaryAction(
-                    "Zachowaj offline",
-                    onPin,
-                    // Ikona pobierania odróżnia akcję plikową od skoków −15/+15 s obok.
-                    icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_download)
-                )
+            // „Zachowaj offline” nie ma sensu, gdy pliku nie ma już na Dysku — nie byłoby
+            // czego pobierać. W tym stanie jedyną akcją jest baner z „Przywróć na Dysk”.
+            if (audio?.absent != true) {
+                if (audio?.origin == "PIN" || audio?.localPath != null && audio.driveFileId != null) {
+                    SecondaryAction("Usuń pobraną kopię", onUnpin)
+                } else {
+                    SecondaryAction(
+                        "Zachowaj offline",
+                        onPin,
+                        // Ikona pobierania odróżnia akcję plikową od skoków −15/+15 s obok.
+                        icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_download)
+                    )
+                }
             }
         }
         // Stan „nagranie tylko na urządzeniu” jako osobny baner w karcie (projekt z Gemini):
@@ -595,6 +605,68 @@ private fun PlayerCard(
         // wyśrodkowane i w kolorze ostrzeżenia. Bez linii podziału — baner sam oddziela sekcje.
         if (audio?.absent == true) {
             Spacer(Modifier.height(16.dp))
+            if (localFile == null) {
+                // Pliku nie ma ani na Dysku, ani na urządzeniu — nie ma czego wysyłać.
+                // Wcześniej baner proponował „Przywróć na Dysk”, które zawsze kończyło się
+                // komunikatem o braku lokalnej kopii.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(SzufladaColors.Surface, RoundedCornerShape(12.dp))
+                        .border(1.dp, SzufladaColors.Danger.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(
+                                pl.teczar.szuflada.R.drawable.ic_warning
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = SzufladaColors.Danger
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                "Nagrania nie ma już nigdzie",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                ),
+                                color = SzufladaColors.Ink
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "Plik zniknął z Dysku, a na tym urządzeniu nie ma kopii. Został " +
+                                    "wpis i transkrypt. Jeśli plik jest jeszcze w koszu Dysku, " +
+                                    "przywróć go i odśwież bibliotekę.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SzufladaColors.InkMuted
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        OutlinedButton(
+                            onClick = { askDelete = true },
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SzufladaColors.Danger),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = SzufladaColors.Danger)
+                        ) {
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(
+                                    pl.teczar.szuflada.R.drawable.ic_delete
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = SzufladaColors.Danger
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Usuń wpis")
+                        }
+                    }
+                }
+            } else {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -672,6 +744,7 @@ private fun PlayerCard(
                         Text("Usuń wpis")
                     }
                 }
+            }
             }
         }
         if (state.meeting != null && state.positionMs > 0 && !state.playing) {
