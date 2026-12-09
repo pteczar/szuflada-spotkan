@@ -54,7 +54,7 @@ internal object RecordingNotifier {
     ): Notification {
         val text = when {
             starting -> "Przygotowywanie mikrofonu…"
-            elapsedMs > 0L -> "Nagranie trwa · ${formatDuration(elapsedMs)}"
+            elapsedMs > 0L -> "Nagranie trwa"
             else -> "Nagranie trwa"
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -63,7 +63,12 @@ internal object RecordingNotifier {
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setShowWhen(false)
+            // Chronometr systemowy zamiast ręcznego przepisywania tekstu: licznik w pasku
+            // tyka sam, a my nie odświeżamy powiadomienia co sekundę (na e-inku to widoczne
+            // mruganie, a wcześniej licznik stał na 00:00:00).
+            .setShowWhen(true)
+            .setWhen(if (elapsedMs > 0L) System.currentTimeMillis() - elapsedMs else System.currentTimeMillis())
+            .setUsesChronometer(!starting && elapsedMs > 0L)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentIntent(context, meetingId, openTopic = false))

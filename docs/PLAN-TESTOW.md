@@ -707,3 +707,13 @@ Obserwacja: po zamianie transkryptu watcher desktopowy wygenerował ponownie `�
 - BOOX, `pm revoke … POST_NOTIFICATIONS` → nagranie startowało **bez ostrzeżenia**, że pasek
   nie pokaże nagrywania. Dodany baner z przyciskiem „Włącz powiadomienia”.
   Po `pm grant` baner znika — sprawdzone. Uprawnienia przywrócone na obu urządzeniach.
+
+### A02 — Stop z powiadomienia (1.4.10 / 118, SHA `2b50a68ad8db73df`)
+
+BOOX, gest użytkownika: powiadomienie „Nagrywanie spotkania” → strzałka → **Stop**.
+Nagranie 03:43 zatrzymane, pytanie o temat, temat `tematnowycalkiem`, plik na Dysku
+`2026-12-09_15-15_15-18 — tematnowycalkiem.m4a` (1 833 800 B).
+
+Przy okazji: licznik w powiadomieniu stał na `00:00:00` do pierwszego odświeżenia.
+Zamieniony na systemowy chronometr (`setUsesChronometer`, `setWhen(now - elapsed)`), tekst bez
+własnego czasu. Sprawdzone zrzutami: `00:12` → `00:25` po 12 s.
