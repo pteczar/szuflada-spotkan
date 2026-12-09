@@ -499,18 +499,33 @@ private fun SummaryTab(
                     onAction = onAddTxt
                 )
             }
-        } else if (segments.isEmpty() || state.quotes.isEmpty()) {
+        } else if (segments.isEmpty() || (state.summary.isBlank() && state.quotes.isEmpty())) {
             item { EmptyBlock(title = "Transkrypt nie zawiera tekstu") }
         } else {
-            item {
-                Text("Wybrane fragmenty", style = MaterialTheme.typography.titleMedium)
+            if (state.summary.isNotBlank()) {
+                item {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text("Streszczenie", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            state.summary,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = SzufladaColors.Ink
+                        )
+                    }
+                }
             }
-            items(state.quotes, key = { it.ordinal }) { quote ->
-                QuoteCard(
-                    time = quote.startMs?.let { formatDuration(it) },
-                    text = quote.text,
-                    onClick = quote.startMs?.let { ms -> { onPlayQuote(ms) } }
-                )
+            if (state.quotes.isNotEmpty()) {
+                item {
+                    Text("Wybrane fragmenty", style = MaterialTheme.typography.titleMedium)
+                }
+                items(state.quotes, key = { it.ordinal }) { quote ->
+                    QuoteCard(
+                        time = quote.startMs?.let { formatDuration(it) },
+                        text = quote.text,
+                        onClick = quote.startMs?.let { ms -> { onPlayQuote(ms) } }
+                    )
+                }
             }
             item {
                 Spacer(Modifier.height(8.dp))

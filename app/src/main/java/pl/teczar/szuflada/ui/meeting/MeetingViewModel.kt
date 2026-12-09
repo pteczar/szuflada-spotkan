@@ -15,11 +15,13 @@ import pl.teczar.szuflada.rec.RecLog
 import pl.teczar.szuflada.data.MeetingDetail
 import pl.teczar.szuflada.data.MeetingRepository
 import pl.teczar.szuflada.data.PlaybackEntity
+import pl.teczar.szuflada.data.SegmentEntity
 import pl.teczar.szuflada.data.ServiceLocator
 import pl.teczar.szuflada.data.TopicMode
 import pl.teczar.szuflada.text.ParsedSegment
 import pl.teczar.szuflada.text.Quote
 import pl.teczar.szuflada.text.QuoteSelector
+import pl.teczar.szuflada.text.SummaryParagraph
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -27,6 +29,8 @@ import java.time.format.DateTimeFormatter
 data class MeetingUiState(
     val detail: MeetingDetail? = null,
     val quotes: List<Quote> = emptyList(),
+    /** A12: akapit streszczenia; pusty, gdy nie ma transkryptu albo nie ma z czego go złożyć. */
+    val summary: String = "",
     val playing: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
@@ -64,6 +68,9 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
     /** Podbicie wymusza ponowne odczytanie komunikatu o nadpisanej nazwie. */
     private val noticeTick = MutableStateFlow(0)
 
+    /** Ostatnio policzony akapit A12; klucz to dokładnie ta sama lista segmentów. */
+    private var summaryCache: Pair<List<SegmentEntity>, String>? = null
+
     private data class Transient(
         val playing: Boolean = false,
         val positionMs: Long = 0,
@@ -88,6 +95,7 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
         MeetingUiState(
             detail = detail,
             quotes = quotesOf(detail),
+            summary = summaryOf(detail),
             playing = t.playing,
             positionMs = t.positionMs,
             durationMs = t.durationMs,
@@ -238,6 +246,25 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
             ParsedSegment(it.rawText, it.searchText, it.startMs, it.endMs)
         }
         return QuoteSelector.select(parsed, 5)
+    }
+
+    /**
+     * A12: akapit streszczenia z tych samych segmentów, ale liczony osobno od cytatów.
+     * Cache po liście segmentów — odtwarzanie odświeża pozycję kilka razy na sekundę,
+     * a akapit nie może być liczony od nowa przy każdym ticku.
+     */
+    private fun summaryOf(detail: MeetingDetail?): String {
+        val segments = detail?.segments.orEmpty()
+        if (segments.isEmpty()) return ""
+        summaryCache?.let { (cachedSegments, text) ->
+            if (cachedSegments == segments) return text
+        }
+        val parsed = segments.map {
+            ParsedSegment(it.rawText, it.searchText, it.startMs, it.endMs)
+        }
+        val text = SummaryParagraph.build(parsed)
+        summaryCache = segments to text
+        return text
     }
 
     fun openTopicDialog() { transient.value = transient.value.copy(topicDialog = true) }
