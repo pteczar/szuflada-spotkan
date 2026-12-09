@@ -683,3 +683,19 @@ treść to luźna notatka. To **to samo ID** (`MOVE_FILE`, nie nowy upload) i **
    który właśnie zastępujemy (najpierw w repozytorium, potem w kolejce `MOVE_FILE`). Teraz
    potwierdzona zamiana wyklucza zastępowany plik z kolizji, a stara kopia idzie do kosza
    **przed** przeniesieniem (kosz jest odwracalny).
+
+### A10 — trzy tryby nazwy potwierdzone (1.4.8 / 116)
+
+| Tryb | Dowód z logu | Wynik na Dysku |
+|---|---|---|
+| **Taka jak nagranie** | `txt.assign.done fid=1-Yzocea name=2026-12-09_14-39_14-40 — TestA10.txt` | plik w `2026-12-09`, nazwa z tematu, treść luźnej notatki |
+| **Zachowaj obecną** | `txt.assign.done fid=1qZtYhff name=surowa-nazwa.txt` | `surowa-nazwa.txt` w `2026-12-09`, nazwa bez zmian |
+| **Własna nazwa** | `txt.assign.done fid=1RYJgVn3 name=Rozmowa o budzecie.txt` | `Rozmowa o budzecie.txt` w `2026-12-09` |
+
+W każdym przypadku: `txt.replace.trash fid=…` (stara kopia do kosza), baner
+„Transkrypt „…” przypisany do spotkania …”, plik źródłowy znika z katalogu głównego biblioteki.
+To **to samo ID** pliku na Dysku (`MOVE_FILE`), jeden rodzic — bez nowego uploadu.
+
+Obserwacja: po zamianie transkryptu watcher desktopowy wygenerował ponownie `… — TestA10.txt`
+(audio nadal jest na Dysku, a transkryptu „brakowało”). W folderze są więc dwa TXT: aktywny
+(`Rozmowa o budzecie.txt`) i sierota — materiał pod A09.
