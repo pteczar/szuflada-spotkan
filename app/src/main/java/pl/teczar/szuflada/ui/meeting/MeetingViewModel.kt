@@ -523,7 +523,13 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
                 busy = false,
                 picker = "TXT",
                 pickerFiles = files,
-                message = if (files.isEmpty()) "Brak plików TXT w ostatnio otwieranych na tym koncie." else null
+                // Nie kasujemy powodu odmowy autołączenia (np. „są też podobne pliki”) —
+                // inaczej picker wyskakuje bez wyjaśnienia.
+                message = if (files.isEmpty()) {
+                    "Brak plików TXT w ostatnio otwieranych na tym koncie."
+                } else {
+                    transient.value.message
+                }
             )
         }
     }
@@ -574,7 +580,9 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
         if (transient.value.busy) return
         viewModelScope.launch {
             transient.value = transient.value.copy(busy = true)
-            val linked = runCatching { ServiceLocator.drive.autoLinkTxt(meetingId) }.getOrDefault(false)
+            val auto = runCatching { ServiceLocator.drive.autoLinkTxtResult(meetingId) }
+                .getOrNull()
+            val linked = auto?.linked == true
             transient.value = transient.value.copy(busy = false)
             if (linked) {
                 val count = runCatching { ServiceLocator.indexer.index(meetingId, force = true) }.getOrDefault(0)
@@ -586,6 +594,10 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
                     }
                 )
             } else {
+                // Powód odmowy zostaje na ekranie — inaczej picker wyskakuje „znikąd”.
+                auto?.message?.let { reason ->
+                    transient.value = transient.value.copy(message = reason)
+                }
                 openTxtPicker()
             }
         }

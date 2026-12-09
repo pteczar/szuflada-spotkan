@@ -844,3 +844,25 @@ Wynik na MOTO (`input keyevent KEYCODE_DPAD_DOWN`):
 
 - fokus w polu `EditText [40,435][1040,595]` → po jednym DOWN: `[45,783][1035,1040]` (pierwszy wiersz),
 - kolejny DOWN: `[45,1043][1035,1300]` (drugi wiersz), czarna ramka fokusu widoczna.
+
+### A09 — duplikaty: pytamy zamiast wybierać po cichu (1.4.27 / 135, SHA `2637ade5fc5192e1`)
+
+Wada: `…_15-39_15-39.txt` i `…_15-39_15-39 — druga.txt` to dla biblioteki **różne tematy**, więc
+autołączenie brało ten dokładny i milczało o drugim. Teraz:
+
+- `data/TxtDuplicates.kt` — nazwa zaczynająca się od nazwy bazowej + separator (` — `, ` - `, ` (`, `_`,
+  ` kopia`) jest **podobna**; tak samo traktujemy „— druga”, jak i „— inny temat”, bo po nazwie ich
+  nie odróżnisz, a decyzja należy do człowieka;
+- strażnik działa **w synchronizacji** (`link.mid`) i w `autoLink`, ale tylko gdy spotkanie nie ma
+  jeszcze pliku — istniejącego transkryptu nie ruszamy;
+- przy odmowie ekran spotkania otwiera wybór pliku, a w dialogu jest **czerwony powód**:
+  „W folderze dnia są też pliki podobne do tego nagrania: …, …. Wybierz właściwy ręcznie.”
+
+Dowód (`rec.log`): `autolink base=2026-12-09_16-50_16-50 role=TXT txtFiles=17 near=1 chosen=…txt` —
+autołączenie odmówiło, karta została „Brak transkryptu”, dialog pokazał oba pliki
+(`…16-50_16-50.txt` i `…16-50_16-50 — druga.txt`) z ostrzeżeniem. Testy `TxtDuplicatesTest` (6),
+razem **195/195**.
+
+**Osobno zauważone (do sprawdzenia):** po ręcznym wybraniu pliku karta pokazała „Transkrypt nie
+zawiera tekstu”, mimo że plik ma zdania — wygląda na to, że treść zapisana lokalnie na Dysku nie
+zdążyła się wgrać do chmury, gdy indekser ją czytał.

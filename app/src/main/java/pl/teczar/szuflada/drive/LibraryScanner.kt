@@ -314,9 +314,16 @@ class LibraryScanner(
         var message: String? = null
         val txt = pair.txt
         if (txt != null) {
-            val result = linkFile(meeting, FileRole.TXT.name, txt, NameMode.CURRENT.name, quiet = true)
-            linked = linked || result.linked
-            message = message ?: result.message
+            val near = nearDuplicates(base, scan.files, DriveEntryKind.TXT)
+            if (near.isNotEmpty()) {
+                // Dwa pliki o tym samym czasie nagrania — decyduje człowiek, nie synchronizacja.
+                message = "W folderze dnia są też pliki podobne do tego nagrania: " +
+                    near.joinToString(", ") + ". Wybierz właściwy ręcznie."
+            } else {
+                val result = linkFile(meeting, FileRole.TXT.name, txt, NameMode.CURRENT.name, quiet = true)
+                linked = linked || result.linked
+                message = message ?: result.message
+            }
         }
         val pdf = pair.pdf
         if (pdf != null) {
@@ -326,6 +333,13 @@ class LibraryScanner(
         }
         return LinkResult(linked, null, message)
     }
+
+    /** Pliki „obok” tej samej nazwy bazowej: `… — druga`, `… (1)`, `…_v2`. */
+    private fun nearDuplicates(base: String, files: List<DriveFile>, kind: DriveEntryKind): List<String> =
+        pl.teczar.szuflada.data.TxtDuplicates.near(
+            base,
+            files.filter { DriveEntryKind.of(it) == kind }.map { normalizeBase(it.name) }
+        )
 
     /** Automatyczne dołączenie TXT (F08) — tylko jednoznaczna para. */
     suspend fun autoLink(meetingId: String, role: String): LinkResult {
@@ -348,6 +362,24 @@ class LibraryScanner(
         }
         val candidates = if (role == FileRole.TXT.name) pair.txtCandidates else pair.pdfCandidates
         val chosen = if (role == FileRole.TXT.name) pair.txt else pair.pdf
+        val alreadyLinked = db.fileDao().one(meeting.id, role) != null
+        if (chosen != null && !alreadyLinked) {
+            // Ten sam czas nagrania, a obok leży plik z dopiskiem („— druga”, „(1)”, „- kopia”).
+            // Nie wybieramy po cichu: przy dwóch kandydatach decyduje człowiek.
+            val wantedKind = if (role == FileRole.TXT.name) DriveEntryKind.TXT else DriveEntryKind.PDF
+            val near = nearDuplicates(base, scan.files, wantedKind)
+            pl.teczar.szuflada.rec.RecLog.event(
+                "autolink base=$base role=$role txtFiles=${scan.files.count { DriveEntryKind.of(it) == wantedKind }} near=${near.size} chosen=${chosen?.name}"
+            )
+            if (near.isNotEmpty()) {
+                return LinkResult(
+                    false,
+                    null,
+                    "W folderze dnia są też pliki podobne do tego nagrania: " +
+                        near.joinToString(", ") + ". Wybierz właściwy ręcznie."
+                )
+            }
+        }
         if (chosen == null) {
             return when {
                 candidates.size > 1 -> LinkResult(

@@ -761,19 +761,23 @@ class DriveRepository(
     )
 
     /** Automatyczne dołączenie TXT o pełnej nazwie bazowej nagrania (F08). */
-    suspend fun autoLinkTxt(meetingId: String): Boolean = withContext(Dispatchers.IO) {
-        val result = try {
-            scanner.autoLink(meetingId, FileRole.TXT.name)
-        } catch (e: DriveException) {
-            _lastMessage.value = e.message
-            return@withContext false
+    suspend fun autoLinkTxt(meetingId: String): Boolean = autoLinkTxtResult(meetingId).linked
+
+    /** To samo, ale z powodem — ekran spotkania pokazuje go, zanim otworzy ręczny wybór pliku. */
+    suspend fun autoLinkTxtResult(meetingId: String): LibraryScanner.LinkResult =
+        withContext(Dispatchers.IO) {
+            val result = try {
+                scanner.autoLink(meetingId, FileRole.TXT.name)
+            } catch (e: DriveException) {
+                _lastMessage.value = e.message
+                return@withContext LibraryScanner.LinkResult(false, null, e.message)
+            }
+            result.message?.let { _lastMessage.value = it }
+            if (result.linked) {
+                enqueuePlaybackSync(meetingId)
+            }
+            result
         }
-        result.message?.let { _lastMessage.value = it }
-        if (result.linked) {
-            enqueuePlaybackSync(meetingId)
-        }
-        result.linked
-    }
 
     suspend fun autoLinkPdf(meetingId: String): Boolean = withContext(Dispatchers.IO) {
         val result = try {

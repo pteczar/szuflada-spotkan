@@ -336,6 +336,16 @@ fun MeetingScreen(
             title = { Text(if (role == "PDF") "Dodaj notatkę PDF" else "Dołącz transkrypt z Dysku") },
             text = {
                 Column {
+                    // Powód odmowy autołączenia (np. „są też podobne pliki”) musi być tutaj:
+                    // banner pod dialogiem bywa zasłonięty i user widzi picker „znikąd”.
+                    state.message?.let { hint ->
+                        Text(
+                            hint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SzufladaColors.Danger
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     MetaText("Ostatnie na Dysku · tylko .${role.lowercase()} · od ostatnio otwartych")
                     Spacer(Modifier.height(8.dp))
                     if (state.pickerFiles.isEmpty()) {
