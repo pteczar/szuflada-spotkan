@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ButtonDefaults
@@ -99,6 +100,7 @@ fun LibraryScreen(
     onFlashShown: () -> Unit = {}
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val syncing by vm.syncing.collectAsStateWithLifecycle()
     var showDate by remember { mutableStateOf(false) }
     // Filtr treści jedzie do karty razem ze spotkaniem: bez tego otwarcie z listy
     // pokazywało transkrypt od góry, bez śladu szukanej frazy (A13).
@@ -146,8 +148,16 @@ fun LibraryScreen(
             TopAppBar(
                 title = { Text("Szuflada", style = MaterialTheme.typography.headlineMedium) },
                 actions = {
-                    IconButton(onClick = { vm.syncNow() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Odśwież bibliotekę")
+                    IconButton(onClick = { vm.refreshLibrary() }, enabled = !syncing) {
+                        if (syncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = SzufladaColors.Ink
+                            )
+                        } else {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Odśwież bibliotekę")
+                        }
                     }
                     IconButton(onClick = onAssignTxt) {
                         Icon(
@@ -204,8 +214,14 @@ fun LibraryScreen(
                     )
                 }
             }
+            // Pociągnięcie w dół odświeża bibliotekę — ten sam bieg co przycisk w pasku.
+            androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+                isRefreshing = syncing,
+                onRefresh = { vm.refreshLibrary() },
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            ) {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
             ) {
                 itemsIndexed(state.rows, key = { _, row -> row.meeting.id }) { index, row ->
@@ -226,6 +242,7 @@ fun LibraryScreen(
                     }
                     DividerSoft()
                 }
+            }
             }
         }
     }

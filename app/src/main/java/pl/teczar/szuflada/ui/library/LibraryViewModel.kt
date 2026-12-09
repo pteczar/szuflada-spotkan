@@ -181,4 +181,36 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun syncNow() {
         pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
     }
+
+    private val _syncing = MutableStateFlow(false)
+    /** Trwa odświeżanie biblioteki — pasek postępu przy ikonie i wskazówka pull-to-refresh. */
+    val syncing: StateFlow<Boolean> = _syncing
+
+    /**
+     * Odświeżenie z widocznym skutkiem. Wcześniej przycisk tylko zlecał pracę w tle
+     * i użytkownik nie miał żadnego sygnału, że cokolwiek się dzieje.
+     */
+    fun refreshLibrary() {
+        if (_syncing.value) {
+            // Cisza przy ponownym kliknięciu wyglądała jak zepsuty przycisk.
+            _message.value = "Odświeżanie już trwa…"
+            return
+        }
+        viewModelScope.launch {
+            _syncing.value = true
+            val message = try {
+                val report = ServiceLocator.drive.importFromDrive()
+                when {
+                    report.imported > 0 -> "Odświeżono: ${report.imported} nowych spotkań."
+                    report.skipped > 0 && report.message == null -> "Biblioteka jest aktualna."
+                    else -> report.message ?: "Biblioteka jest aktualna."
+                }
+            } catch (e: Exception) {
+                e.message ?: "Nie udało się odświeżyć biblioteki."
+            } finally {
+                _syncing.value = false
+            }
+            _message.value = message
+        }
+    }
 }

@@ -52,6 +52,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -112,6 +113,11 @@ fun MeetingScreen(
     highlightQuery: String? = null
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    // Tylko widoczna karta może władać wspólnym odtwarzaczem (patrz MeetingViewModel.visible).
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        vm.onScreenVisible()
+        onDispose { vm.onScreenHidden() }
+    }
     val context = LocalContext.current
     var tab by remember { mutableStateOf(0) }
     // Fraza żyje na karcie, żeby „Wyczyść filtr" zdejmowało podświetlenie
@@ -585,11 +591,55 @@ private fun PlayerCard(
                 }
             }
             Spacer(Modifier.weight(1f))
+            // „Wznów od …” to skrót do ZAPISANEJ pozycji (jak w playerze audiobooków), a nie
+            // drugi przycisk play. Pokazujemy go tylko wtedy, gdy odtwarzacz stoi gdzie indziej
+            // niż zapisany postęp — inaczej robił dokładnie to samo co „play”.
+            val savedMs = state.detail?.playback?.positionMs ?: 0L
+            val awayFromSaved = savedMs > 1_000 &&
+                !state.playing &&
+                kotlin.math.abs(state.positionMs - savedMs) > 1_000
+            if (awayFromSaved) {
+                Surface(
+                    color = SzufladaColors.Surface,
+                    shape = RoundedCornerShape(999.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, SzufladaColors.BorderSoft),
+                    modifier = Modifier.heightIn(min = 32.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clickable { onSeek(savedMs); onToggle() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(
+                                pl.teczar.szuflada.R.drawable.ic_restore
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = SzufladaColors.Ok
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Wznów od ${formatDuration(savedMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SzufladaColors.Ink
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             // „Zachowaj offline” nie ma sensu, gdy pliku nie ma już na Dysku — nie byłoby
             // czego pobierać. W tym stanie jedyną akcją jest baner z „Przywróć na Dysk”.
             if (audio?.absent != true) {
                 if (audio?.origin == "PIN" || audio?.localPath != null && audio.driveFileId != null) {
-                    SecondaryAction("Usuń pobraną kopię", onUnpin)
+                    TextButton(onClick = onUnpin, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(
+                            "Usuń pobraną kopię",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SzufladaColors.InkMuted
+                        )
+                    }
                 } else {
                     SecondaryAction(
                         "Zachowaj offline",
@@ -747,12 +797,7 @@ private fun PlayerCard(
             }
             }
         }
-        if (state.meeting != null && state.positionMs > 0 && !state.playing) {
-            SecondaryAction("Wznów od ${formatDuration(state.positionMs)}", {
-                onSeek(state.positionMs)
-                onToggle()
-            })
-        }
+
     }
 }
 

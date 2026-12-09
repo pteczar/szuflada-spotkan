@@ -192,7 +192,29 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
      * F06: karta zawsze startuje od zapisanej pozycji (także po restarcie).
      * Odtwarzacz ładujemy raz na spotkanie; dalsze zmiany obsługuje tick().
      */
+    /** Czy karta jest na ekranie. Ukryte karty nie mogą przeładowywać globalnego odtwarzacza. */
+    private var visible = false
+
+    /**
+     * Każde odwiedzone spotkanie zostawia żywy ViewModel (klucz `meeting-<id>` w Activity).
+     * Bez tej bramki dwa ukryte karty na zmianę ładowały jeden wspólny odtwarzacz —
+     * efekt: nagranie startowało i po ~2 s wracało do zera.
+     */
+    fun onScreenVisible() {
+        visible = true
+        maybeLoadPlayer(state.value.detail)
+    }
+
+    fun onScreenHidden() {
+        visible = false
+        if (pl.teczar.szuflada.playback.PlaybackController.currentMeetingId() == meetingId) {
+            savePositionNow()
+            pl.teczar.szuflada.playback.PlaybackController.pause()
+        }
+    }
+
     private fun maybeLoadPlayer(detail: MeetingDetail?) {
+        if (!visible) return
         if (detail == null) return
         val audio = detail.file(FileRole.AUDIO) ?: return
         pl.teczar.szuflada.rec.RecLog.event(
