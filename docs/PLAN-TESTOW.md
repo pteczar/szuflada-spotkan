@@ -737,3 +737,17 @@ z regułą „jeden TXT na spotkanie”, bez cichego przepinania.
 
 **Do zrobienia w A09:** rozszerzenia `.TXT` i `x.txt.gif`, dwa TXT o tej samej nazwie (wybór),
 plik wygenerowany późno, wskazanie starszego spotkania.
+
+### A05 / A09 (ciąg dalszy) / A15 klawiatura — 1.4.12 / 120, SHA `57d7911413d2243f`
+
+- **A05 sieć** (BOOX): WiFi wyłączone → nagranie 00:15 → karta pokazuje **„Odsłuch z urządzenia”**
+  i **„Ponów wysyłkę”**. Po włączeniu WiFi plik poszedł sam: `2026-12-09_15-41_15-41.m4a` w folderze dnia.
+- **A09 filtry**: picker TXT pokazuje `WielkieLitery.TXT` (wielkie litery OK), **nie pokazuje**
+  `x.txt.gif`, pokazuje duplikat `… — kopia.txt`. Przy dwóch plikach obok nagrania autołączenie
+  wzięło jednoznaczny `…_15-39_15-39.txt`, a `… — druga.txt` potraktowało jako **inny temat**
+  (nazwa z tematem), więc nie było dwuznaczności. Pliki testowe usunięte.
+- **A15 klawiatura**: `DPAD_DOWN`/`TAB` nie przechodzą na wiersze listy — fokus siedzi w polu
+  szukajki albo na kontenerze (`focused="true"` na `View`), a `ENTER` otwiera pierwsze spotkanie,
+  czyli fokus istnieje, ale **nie widać go na ekranie**. Dodana obwódka fokusu (`Modifier.focusRing`,
+  2 dp w atramencie) na wierszach i banerze nagrywania — zadziała, gdy fokus tam trafi.
+  **Do zrobienia:** porządna nawigacja D-pad/TAB po liście i pasku zakładek; test z fizyczną klawiaturą.

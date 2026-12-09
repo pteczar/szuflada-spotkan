@@ -56,6 +56,7 @@ import pl.teczar.szuflada.rec.RecordingUiState
 import pl.teczar.szuflada.ui.components.DividerSoft
 import pl.teczar.szuflada.ui.components.EmptyBlock
 import pl.teczar.szuflada.ui.components.MetaText
+import pl.teczar.szuflada.ui.components.focusRing
 import pl.teczar.szuflada.ui.components.PrimaryAction
 import pl.teczar.szuflada.ui.components.QuoteCard
 import pl.teczar.szuflada.ui.components.RecordAction
@@ -281,6 +282,7 @@ private fun RecordingBanner(state: RecordingUiState, onOpen: () -> Unit, onStop:
         Modifier
             .fillMaxWidth()
             .background(SzufladaColors.Highlight)
+            .focusRing()
             .clickable { onOpen() }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -348,6 +350,7 @@ private fun MeetingRowItem(row: MeetingRow, onOpen: () -> Unit, onLongClick: () 
     Column(
         Modifier
             .fillMaxWidth()
+            .focusRing()
             .combinedClickable(onClick = onOpen, onLongClick = onLongClick)
             .padding(vertical = 14.dp)
     ) {
