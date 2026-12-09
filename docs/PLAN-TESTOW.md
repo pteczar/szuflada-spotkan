@@ -921,3 +921,33 @@ w tym rzędzie). Teraz fokus czytamy z `InteractionSource` samego `selectable`:
 - `←` / `→` przenoszą między zakładkami, `Enter` przełącza (sprawdzone: `Brak notatki PDF` → treść
   transkryptu → „Wybrane fragmenty” w podsumowaniu);
 - zakładki mają rolę `Tab` i pełną nazwę dla TalkBacka.
+
+### A05 — błędy inne niż brak sieci (1.4.35 / 143, SHA `13cb6b48cf58e139`)
+
+Kolejka już rozróżniała błędy (`outcomeFor`), ale komunikat 403 był mylący: Drive w `error.message` pisze
+ogólnie „insufficient permissions”, a prawdziwy powód (pełny Dysk, folder tylko do odczytu) siedzi
+w `error.errors[].reason`. `DriveErrors.messageFromBody` czytał tylko `message`, więc **pełny Dysk**
+kończył się tekstem „Dysk odmówił dostępu…”.
+
+Naprawa: `messageFromBody` dokłada `reason` do treści, więc:
+
+| Odpowiedź | Co widzi użytkownik | Ponawiać? |
+|---|---|---|
+| 401 | „Dostęp do Dysku wygasł. Odświeżę go automatycznie…” | tak, raz |
+| 403 + `storageQuotaExceeded` | „Na Dysku brakuje miejsca. Zwolnij miejsce albo wybierz inny folder biblioteki.” | nie |
+| 403 + `insufficientFilePermissions` | „Brak uprawnień do tego pliku lub folderu na Dysku…” | nie |
+| 403 inne | „Dysk odmówił dostępu. Sprawdź uprawnienia konta i wybrany folder biblioteki.” | nie |
+| 404 | „Nie znaleziono pliku na Dysku. Mógł zostać usunięty…” | nie |
+| 409 / 412 | kolizja nazwy / plik zmienił się na innym urządzeniu | nie |
+| 408 / 429 / 5xx | „Dysk jest chwilowo zajęty / nie odpowiada prawidłowo…” + `Retry-After` | tak |
+
+Pokryte testami `DriveErrorsTest` (13), razem **217/217**.
+
+**Uczciwie:** 401 i 403 nie zostały **wymuszone na urządzeniu** — wymagałoby to unieważnienia zgody
+albo zapełnienia Dysku na koncie testowym. Sprawdzone są mapowanie kodów i treści komunikatów; brak
+dowodu z ekranu dla tych dwóch przypadków.
+
+### A13 — trafienia w treści na Motoroli (1.4.35 / 143)
+
+Wyszukiwanie w bibliotece: fraza „wariant” → wiersz spotkania 16:50 z fragmentem transkryptu, a po
+wejściu „Trafienie 1 z 1”. Na BOOX-ie sprawdzone wcześniej („Trafienie 1 z 14”).

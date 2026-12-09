@@ -167,14 +167,26 @@ object DriveErrors {
         return null
     }
 
-    /** Wyciąga `error.message` z ciała odpowiedzi Dysku. */
+    /**
+     * Wyciąga `error.message` **oraz** `error.errors[].reason` z ciała odpowiedzi Dysku.
+     *
+     * Sam `message` nie wystarcza: przy 403 Drive pisze ogólnie „insufficient permissions”, a prawdziwy
+     * powód (brak miejsca, folder tylko do odczytu) siedzi dopiero w `reason`. Bez tego użytkownik
+     * dostawał „Dysk odmówił dostępu” także wtedy, gdy problemem był pełny Dysk.
+     */
     fun messageFromBody(body: String?): String? {
         if (body.isNullOrBlank()) return null
         return try {
             val root = JSONObject(body)
             val error = root.optJSONObject("error")
-            val message = error?.optString("message").orEmpty()
-            if (message.isNotBlank()) message.take(300) else null
+            val message = error?.optString("message").orEmpty().take(300)
+            val reasons = error?.optJSONArray("errors")?.let { array ->
+                (0 until array.length()).mapNotNull { index ->
+                    array.optJSONObject(index)?.optString("reason")?.takeIf { it.isNotBlank() }
+                }
+            }.orEmpty()
+            val combined = (listOf(message) + reasons).filter { it.isNotBlank() }.joinToString(" ")
+            combined.ifBlank { null }
         } catch (_: JSONException) {
             null
         }
