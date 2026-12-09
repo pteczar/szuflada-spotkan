@@ -382,9 +382,57 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
 
     fun seekTo(ms: Long) {
         val player = pl.teczar.szuflada.playback.PlaybackController
-        player.seekTo(ms)
-        transient.value = transient.value.copy(positionMs = ms)
+        // Pozycja nigdy nie może wyjść za długość: wcześniej „+15 s” w krótkim nagraniu
+        // ustawiało 1:15 przy 0:12 i taka wartość szła do odtwarzacza oraz do zapisu postępu.
+        val duration = effectiveDurationMs()
+        val target = when {
+            duration > 0 -> ms.coerceIn(0, duration)
+            else -> ms.coerceAtLeast(0)
+        }
+        player.seekTo(target)
+        transient.value = transient.value.copy(positionMs = target)
         savePositionSoon()
+    }
+
+    /** Skok o krok („−15 s / +15 s”) z informacją, gdy nie ma już gdzie skoczyć. */
+    fun seekBy(stepMs: Long, durationHintMs: Long = 0) {
+        val duration = maxOf(effectiveDurationMs(), durationHintMs)
+        val position = transient.value.positionMs
+        val result = if (stepMs >= 0) {
+            pl.teczar.szuflada.playback.SeekRules.forward(position, duration, stepMs)
+        } else {
+            pl.teczar.szuflada.playback.SeekRules.backward(position, duration, -stepMs)
+        }
+        when (result) {
+            is pl.teczar.szuflada.playback.SeekRules.Result.Move -> seekTo(result.toMs)
+            is pl.teczar.szuflada.playback.SeekRules.Result.AtEnd -> {
+                // Nie ruszamy odtwarzacza: pozycja na końcu kończy strumień i resetuje odtwarzacz.
+                transient.value = transient.value.copy(
+                    message = "To już koniec nagrania (" +
+                        pl.teczar.szuflada.text.DisplayFormats.duration(result.durationMs) +
+                        ") — dalej nie ma czego odtwarzać."
+                )
+            }
+            pl.teczar.szuflada.playback.SeekRules.Result.AtStart -> {
+                transient.value = transient.value.copy(
+                    message = "To początek nagrania — wcześniej nic nie ma."
+                )
+            }
+            pl.teczar.szuflada.playback.SeekRules.Result.UnknownDuration -> {
+                transient.value = transient.value.copy(
+                    message = "Nie znam jeszcze długości nagrania. Poczekaj, aż się wczyta."
+                )
+            }
+        }
+    }
+
+    /** Długość z odtwarzacza, a gdy go nie ma — z wpisu spotkania. */
+    private fun effectiveDurationMs(): Long {
+        // Bierzemy większą z dwóch wartości: odtwarzacz bywa o włos krótszy niż zmierzony czas
+        // nagrania (11,99 s → 11 s), a wtedy komunikat „koniec (0:11)” kłóciłby się z „/ 0:12”.
+        val fromPlayer = pl.teczar.szuflada.playback.PlaybackController.durationMs()
+        val fromState = transient.value.durationMs
+        return maxOf(fromPlayer, fromState)
     }
 
     /** Cichy zapis w trakcie odsłuchu — bez zleceń sieciowych. */

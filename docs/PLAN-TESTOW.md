@@ -883,3 +883,41 @@ Zmiana w `%LOCALAPPDATA%\Szuflada\whisper_transcribe.py`:
 Dowód (launcher `.cmd` wołany jak z Eksploratora): 1 min nagrania → „27 segmentów z tekstem, 10.7 s”,
 `walkaB.txt` zapisany, kod wyjścia **0**. Nagranie bez mowy daje „0 segmentów” i **nie** tworzy TXT —
 to poprawne zachowanie, nie błąd.
+
+### Skoki −15 s / +15 s w krótkim nagraniu — błąd i naprawa (1.4.34 / 142, SHA `0064f0d77fe38f6a`)
+
+Zgłoszenie użytkownika: przy nagraniu krótszym niż 15 s kilkukrotne „+15 s” pokazywało np. `1:15 / 0:12`,
+a aplikacja znikała z ekranu.
+
+Przyczyna w kodzie: `SecondaryAction("+15 s", { onSeek(state.positionMs + 15_000) })` — bez ograniczenia
+do długości. Pozycja szła do odtwarzacza i do zapisu postępu, więc wracała potem jako „Wznów od 1:15”.
+
+Naprawa: `playback/SeekRules.kt` (osobno, żeby dało się testować bez urządzenia):
+
+- `forward` nigdy nie wychodzi za długość i **nie ustawia pozycji dokładnie na końcu** — trzyma 1 s
+  zapasu (`EDGE_GUARD_MS`), bo pozycja równa długości kończy strumień, a odtwarzacz wracał wtedy do zera
+  (wyglądało to jak cofnięcie nagrania);
+- na końcu i na starcie zamiast skoku pojawia się komunikat: „To już koniec nagrania (0:12) — dalej nie ma
+  czego odtwarzać.” / „To początek nagrania — wcześniej nic nie ma.”;
+- brak znanej długości → „Nie znam jeszcze długości nagrania. Poczekaj, aż się wczyta.”;
+- `seekTo()` przycina każdą pozycję do `0..długość`, więc także suwak i stary zapis nie wyjdą za zakres.
+
+Sprawdzone na urządzeniu (Motorola):
+
+| Nagranie | Kliknięcia | Wynik |
+|---|---|---|
+| 00:12 | +15, +15 | `0:11 / 0:12`, potem komunikat o końcu, pozycja się nie zmienia, brak crashu |
+| 00:12 | −15, −15 | `0:00 / 0:12`, potem komunikat o początku |
+| 01:07 | +15, +15, −15, −15 | `0:15` → `0:30` → `0:15` → `0:00` |
+
+Testy jednostkowe `SeekRulesTest` (9), razem **204/204**.
+
+### A15 — D-pad po zakładkach karty spotkania (1.4.34 / 142)
+
+Zakładki dostawały fokus, ale nie było tego widać (obwódka oparta o `onFocusChanged` nie rysowała się
+w tym rzędzie). Teraz fokus czytamy z `InteractionSource` samego `selectable`:
+
+- obwódka 2 dp w atramencie wokół zakładki, na której stoi strzałka;
+- `←` / `→` przenoszą między zakładkami, `Enter` przełącza (sprawdzone: `Brak notatki PDF` → treść
+  transkryptu → „Wybrane fragmenty” w podsumowaniu);
+- zakładki mają rolę `Tab` i pełną nazwę dla TalkBacka.

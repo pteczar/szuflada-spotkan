@@ -282,6 +282,7 @@ fun MeetingScreen(
                     state,
                     vm::togglePlayback,
                     vm::seekTo,
+                    vm::seekBy,  // (krok, długość z ekranu)
                     vm::pinAudio,
                     vm::unpinAudio,
                     vm::savePositionNow,
@@ -428,6 +429,7 @@ private fun PlayerCard(
     state: MeetingUiState,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
+    onSeekBy: (Long, Long) -> Unit,
     onPin: () -> Unit,
     onUnpin: () -> Unit,
     onSave: () -> Unit,
@@ -491,8 +493,10 @@ private fun PlayerCard(
             onValueChangeFinished = { onSeek(sliderValue); onSave() }
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SecondaryAction("−15 s", { onSeek((state.positionMs - 15_000).coerceAtLeast(0)) })
-            SecondaryAction("+15 s", { onSeek(state.positionMs + 15_000) })
+            // Skok liczy się w ViewModelu, żeby nie wyjść za długość nagrania i żeby
+            // powiedzieć wprost, gdy nie ma już gdzie skoczyć (krótkie nagrania).
+            SecondaryAction("−15 s", { onSeekBy(-15_000, duration) })
+            SecondaryAction("+15 s", { onSeekBy(15_000, duration) })
             if (audio?.verifiedAt == null && audio?.localPath != null) {
                 if (state.authExpired) {
                     // Ponawianie nic nie da, dopóki użytkownik nie połączy Dysku ponownie.

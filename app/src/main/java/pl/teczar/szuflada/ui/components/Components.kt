@@ -5,7 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +33,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -206,10 +213,30 @@ fun SzufladaTabs(
     ) {
         tabs.forEachIndexed { index, title ->
             val selected = index == selectedIndex
+            // Fokus czytamy ze `InteractionSource` samego `selectable`. Wcześniej obwódka
+            // oparta o `onFocusChanged` nie rysowała się na zakładkach w tym rzędzie
+            // (strzałka stawała na zakładce, a użytkownik tego nie widział).
+            val interactions = remember { MutableInteractionSource() }
+            val focused by interactions.collectIsFocusedAsState()
             Column(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .mergeForA11y().clickable { onSelect(index) }
+                    .then(
+                        if (focused) {
+                            Modifier.border(2.dp, SzufladaColors.Ink, RoundedCornerShape(8.dp))
+                                .padding(2.dp)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .mergeForA11y()
+                    .selectable(
+                        selected = selected,
+                        interactionSource = interactions,
+                        indication = null,
+                        onClick = { onSelect(index) },
+                        role = Role.Tab
+                    )
                     .semantics { contentDescription = title; }
                     .padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
