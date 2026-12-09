@@ -1,5 +1,8 @@
 package pl.teczar.szuflada.ui.rec
 
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -15,13 +18,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import pl.teczar.szuflada.rec.RecordingUiState
 import pl.teczar.szuflada.ui.components.MetaText
 import pl.teczar.szuflada.ui.components.StopAction
@@ -31,6 +38,10 @@ import pl.teczar.szuflada.ui.theme.SzufladaColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordingScreen(state: RecordingUiState, onBack: () -> Unit, onStop: () -> Unit) {
+    val context = LocalContext.current
+    val notificationsEnabled = remember {
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
     Scaffold(
         containerColor = SzufladaColors.Surface,
         topBar = {
@@ -55,6 +66,35 @@ fun RecordingScreen(state: RecordingUiState, onBack: () -> Unit, onStop: () -> U
                 style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace)
             )
             MetaText("Od ${state.startedAtLocal} · mikrofon urządzenia")
+            // A01: bez zgody na powiadomienia pasek nie pokaże nagrywania, więc „Stop” z paska
+            // nie zadziała. Mówimy to wprost i dajemy skrót do ustawień, zamiast milczeć.
+            if (!notificationsEnabled) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(SzufladaColors.Highlight)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "Bez zgody na powiadomienia nie zatrzymasz nagrania z paska",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        "Nagrywanie trwa — użyj przycisku Stop tutaj albo włącz powiadomienia dla aplikacji.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }) { Text("Włącz powiadomienia") }
+                }
+            }
             if (state.error != null) {
                 Text(state.error!!, color = SzufladaColors.Danger)
             }

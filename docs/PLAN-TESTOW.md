@@ -699,3 +699,11 @@ To **to samo ID** pliku na Dysku (`MOVE_FILE`), jeden rodzic — bez nowego uplo
 Obserwacja: po zamianie transkryptu watcher desktopowy wygenerował ponownie `… — TestA10.txt`
 (audio nadal jest na Dysku, a transkryptu „brakowało”). W folderze są więc dwa TXT: aktywny
 (`Rozmowa o budzecie.txt`) i sierota — materiał pod A09.
+
+### A01 — zgody: mikrofon i powiadomienia (1.4.9 / 117, SHA `1b95671d4bc4ccf5`)
+
+- Motorola, `pm revoke … RECORD_AUDIO` → „Allow … to record audio?” → **Don’t allow** →
+  karta „Bez mikrofonu nie nagrasz spotkania” („Zamknij”, „Otwórz ustawienia”), brak sesji.
+- BOOX, `pm revoke … POST_NOTIFICATIONS` → nagranie startowało **bez ostrzeżenia**, że pasek
+  nie pokaże nagrywania. Dodany baner z przyciskiem „Włącz powiadomienia”.
+  Po `pm grant` baner znika — sprawdzone. Uprawnienia przywrócone na obu urządzeniach.
