@@ -110,9 +110,48 @@ class MainActivity : ComponentActivity() {
         observeCompletedRecordings()
 
         setContent {
-            SzufladaTheme {
+            var themeMode by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(ServiceLocator.settings.themeMode)
+            }
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val darkTheme = when (themeMode) {
+                "light" -> false
+                "dark" -> true
+                else -> systemDark
+            }
+            // Paski systemowe muszą zmienić kolor razem z motywem — motyw XML ma na stałe jasne tło.
+            androidx.compose.runtime.LaunchedEffect(darkTheme) {
+                // BOOX 4.2.1 ignoruje flagę ciemnych ikon i rysuje własne jasne — na jasnym tle
+                // pasek był niewidoczny. Na tym ROM-ie dajemy ciemny pasek, na którym jego białe
+                // ikony są czytelne; na pozostałych urządzeniach pasek idzie za motywem.
+                val onyx = android.os.Build.MANUFACTURER.contains("onyx", true) ||
+                    android.os.Build.MODEL.contains("BOOX", true)
+                window.statusBarColor = when {
+                    onyx -> 0xFF1C201D.toInt()
+                    darkTheme -> 0xFF141613.toInt()
+                    else -> 0xFFFAFBF7.toInt()
+                }
+                window.navigationBarColor = window.statusBarColor
+                // Bez tego w ciemnym motywie zostawały ciemne ikony na ciemnym tle
+                // (flaga ustawiona raz w onCreate), a pasek stawał się nieczytelny.
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !darkTheme && !onyx
+                    isAppearanceLightNavigationBars = !darkTheme
+                    // ROM BOOX-a nie honoruje koloru paska ani flagi ikon, więc na tym urządzeniu
+                    // chowamy pasek: biały zegar na białym tle był nieczytelny i wyglądał na błąd.
+                    if (onyx) {
+                        hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                    }
+                }
+            }
+            SzufladaTheme(darkTheme = darkTheme) {
                 AppRoot(
                     activity = this,
+                    themeMode = themeMode,
+                    onThemeMode = { mode ->
+                        themeMode = mode
+                        ServiceLocator.settings.themeMode = mode
+                    },
                     screen = screen,
                     libraryMessage = libraryMessage,
                     onLibraryMessageShown = { libraryMessage = null },
@@ -349,6 +388,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot(
     activity: MainActivity,
+    themeMode: String,
+    onThemeMode: (String) -> Unit,
     screen: Screen,
     libraryMessage: String?,
     onLibraryMessageShown: () -> Unit,
@@ -434,6 +475,8 @@ private fun AppRoot(
             val vm: SettingsViewModel = viewModel(factory = appFactory(activity) { SettingsViewModel(it) })
             SettingsScreen(
                 vm = vm,
+                themeMode = themeMode,
+                onThemeMode = onThemeMode,
                 onBack = { onNavigate(Screen.Library) },
                 onOpenFolders = { onNavigate(Screen.FolderBrowser) }
             )

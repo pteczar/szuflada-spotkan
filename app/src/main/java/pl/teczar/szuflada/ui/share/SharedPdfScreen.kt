@@ -344,7 +344,7 @@ private fun MeetingChoiceCard(
                     Text(
                         "✓",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
+                        color = SzufladaColors.OnInk
                     )
                 }
             }

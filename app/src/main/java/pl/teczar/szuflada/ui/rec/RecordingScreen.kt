@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import pl.teczar.szuflada.rec.RecordingUiState
 import pl.teczar.szuflada.ui.components.MetaText
@@ -57,13 +59,24 @@ fun RecordingScreen(state: RecordingUiState, onBack: () -> Unit, onStop: () -> U
         }
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(24.dp),
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(24.dp)
+                // Ta sama czytelna kolumna co w reszcie aplikacji — na tablecie tekst nie idzie
+                // na całą szerokość ekranu.
+                .widthIn(max = 640.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.Start
         ) {
+            // Na BOOX-ie licznik był drobny wobec 1860 px szerokości — powiększony,
+            // żeby czas było widać z odległości ramienia.
             Text(
                 formatDuration(state.elapsedMs),
-                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace)
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 44.sp
+                )
             )
             MetaText("Od ${state.startedAtLocal} · mikrofon urządzenia")
             // A01: bez zgody na powiadomienia pasek nie pokaże nagrywania, więc „Stop” z paska

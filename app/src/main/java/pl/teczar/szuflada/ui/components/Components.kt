@@ -66,9 +66,9 @@ fun PrimaryAction(
         shape = RoundedCornerShape(8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = SzufladaColors.Ink,
-            contentColor = Color.White,
+            contentColor = SzufladaColors.OnInk,
             disabledContainerColor = SzufladaColors.BorderDisabled,
-            disabledContentColor = Color.White
+            disabledContentColor = SzufladaColors.OnInk
         ),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
     ) {
@@ -81,7 +81,8 @@ fun SecondaryAction(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    icon: androidx.compose.ui.graphics.painter.Painter? = null
 ) {
     OutlinedButton(
         onClick = onClick,
@@ -92,6 +93,14 @@ fun SecondaryAction(
         colors = ButtonDefaults.outlinedButtonColors(contentColor = SzufladaColors.Ink),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
     ) {
+        if (icon != null) {
+            androidx.compose.material3.Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
@@ -109,7 +118,7 @@ fun RecordAction(
         shape = RoundedCornerShape(28.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = SzufladaColors.Ink,
-            contentColor = Color.White
+            contentColor = SzufladaColors.OnInk
         ),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
     ) {
@@ -119,7 +128,7 @@ fun RecordAction(
                 .clip(RoundedCornerShape(7.dp))
                 .background(SzufladaColors.Record)
                 // Białe obramowanie: na e-inku ciemna czerwień na atramencie zlewała się w plamę.
-                .border(1.5.dp, Color.White, RoundedCornerShape(7.dp))
+                .border(1.5.dp, SzufladaColors.OnInk, RoundedCornerShape(7.dp))
         )
         Spacer(Modifier.width(10.dp))
         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -143,7 +152,12 @@ fun StopAction(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun StatusChip(text: String, tone: ChipTone = ChipTone.NEUTRAL, modifier: Modifier = Modifier) {
+fun StatusChip(
+    text: String,
+    tone: ChipTone = ChipTone.NEUTRAL,
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.painter.Painter? = null
+) {
     val (fg, border) = when (tone) {
         ChipTone.NEUTRAL -> SzufladaColors.InkMuted to SzufladaColors.BorderSoft
         ChipTone.OK -> SzufladaColors.Ok to SzufladaColors.Ok
@@ -155,7 +169,18 @@ fun StatusChip(text: String, tone: ChipTone = ChipTone.NEUTRAL, modifier: Modifi
             .border(1.dp, border, RoundedCornerShape(6.dp))
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                androidx.compose.material3.Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = fg
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

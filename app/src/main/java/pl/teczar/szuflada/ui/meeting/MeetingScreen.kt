@@ -286,6 +286,15 @@ fun MeetingScreen(
                     modifier = Modifier.height(48.dp),
                     contentPadding = PaddingValues(0.dp)
                 ) {
+                    Icon(
+                        androidx.compose.ui.res.painterResource(
+                            pl.teczar.szuflada.R.drawable.ic_pencil
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = SzufladaColors.Ink
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         "Zmień temat",
                         style = MaterialTheme.typography.labelLarge,
@@ -522,7 +531,9 @@ private fun PlayerCard(
             colors = SliderDefaults.colors(
                 thumbColor = SzufladaColors.Ink,
                 activeTrackColor = SzufladaColors.Ink,
-                inactiveTrackColor = SzufladaColors.BorderDisabled
+                // Nieaktywny tor musi być ciemniejszy od aktywnego, inaczej przy 00:00
+                // pasek wygląda jak pełny (audyt: „świecący" tor).
+                inactiveTrackColor = SzufladaColors.BorderSoft
             )
         )
         Spacer(Modifier.height(4.dp))
@@ -549,7 +560,12 @@ private fun PlayerCard(
             if (audio?.origin == "PIN" || audio?.localPath != null && audio.driveFileId != null) {
                 SecondaryAction("Usuń pobraną kopię", onUnpin)
             } else {
-                SecondaryAction("Zachowaj offline", onPin)
+                SecondaryAction(
+                    "Zachowaj offline",
+                    onPin,
+                    // Ikona pobierania odróżnia akcję plikową od skoków −15/+15 s obok.
+                    icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_download)
+                )
             }
         }
         if (state.meeting != null && state.positionMs > 0 && !state.playing) {

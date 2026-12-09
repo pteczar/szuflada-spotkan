@@ -1,5 +1,6 @@
 package pl.teczar.szuflada.ui.library
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Search
@@ -32,6 +36,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -71,6 +77,7 @@ import pl.teczar.szuflada.ui.components.focusRing
 import pl.teczar.szuflada.ui.components.PrimaryAction
 import pl.teczar.szuflada.ui.components.QuoteCard
 import pl.teczar.szuflada.ui.components.RecordAction
+import pl.teczar.szuflada.ui.components.SecondaryAction
 import pl.teczar.szuflada.ui.components.StatusChip
 import pl.teczar.szuflada.ui.components.ChipTone
 import pl.teczar.szuflada.ui.theme.SzufladaColors
@@ -376,12 +383,21 @@ private fun FilterBar(
         )
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onOpenDate) {
-                Icon(Icons.Filled.DateRange, contentDescription = null)
+            // Filtr daty wyglądał jak etykieta, nie przycisk — dostał obwódkę i cel 48 dp,
+            // spójne z pozostałymi akcjami drugorzędnymi.
+            OutlinedButton(
+                onClick = onOpenDate,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, SzufladaColors.BorderStrong),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = SzufladaColors.Ink),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                // Przywrócony kalendarz: po zamianie na sam tekst filtr czytał się jak etykieta
+                // (audyt runda 3), a ikona od razu mówi „zakres dat”.
+                Icon(Icons.Filled.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    if (filters.hasDate) "${filters.from ?: "…"} – ${filters.to ?: "…"}" else "Data"
-                )
+                Text(if (filters.hasDate) "${filters.from ?: "…"} – ${filters.to ?: "…"}" else "Data")
             }
             if (filters.active) {
                 TextButton(onClick = onClear) { Text("Wyczyść filtr") }
@@ -437,16 +453,31 @@ private fun MeetingRowItem(
                 pl.teczar.szuflada.data.AudioState.UPLOADING ->
                     StatusChip("Wysyłanie / sprawdzanie pliku", ChipTone.NEUTRAL)
                 pl.teczar.szuflada.data.AudioState.ON_DRIVE ->
-                    StatusChip("Na Dysku", ChipTone.OK)
+                    StatusChip(
+                        "Na Dysku",
+                        ChipTone.OK,
+                        icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_cloud)
+                    )
                 pl.teczar.szuflada.data.AudioState.PINNED ->
-                    StatusChip("Pobrano offline", ChipTone.OK)
+                    StatusChip(
+                        "Pobrano offline",
+                        ChipTone.OK,
+                        icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_download)
+                    )
                 pl.teczar.szuflada.data.AudioState.MISSING_ON_DRIVE ->
                     StatusChip("Nagranie usunięte z Dysku", ChipTone.WARN)
                 pl.teczar.szuflada.data.AudioState.UNKNOWN -> Unit
             }
             if (row.hasTxt) StatusChip("Transkrypt") else StatusChip("Brak TXT")
             if (row.hasPdf) StatusChip("PDF")
-            if (row.resumeMs > 2_000) StatusChip("Wznów od ${formatDuration(row.resumeMs)}")
+            if (row.resumeMs > 2_000) {
+                StatusChip(
+                    "Wznów od ${formatDuration(row.resumeMs)}",
+                    icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(
+                        androidx.compose.material.icons.Icons.Filled.PlayArrow
+                    )
+                )
+            }
         }
     }
 }

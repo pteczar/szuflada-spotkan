@@ -39,9 +39,18 @@ import pl.teczar.szuflada.ui.components.StatusChip
 import pl.teczar.szuflada.ui.components.ChipTone
 import pl.teczar.szuflada.ui.theme.SzufladaColors
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
 @Composable
-fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenFolders: () -> Unit = {}) {
+fun SettingsScreen(
+    vm: SettingsViewModel,
+    onBack: () -> Unit,
+    onOpenFolders: () -> Unit = {},
+    themeMode: String = "system",
+    onThemeMode: (String) -> Unit = {}
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -91,6 +100,29 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenFolders: () 
                     PrimaryAction("Połącz Dysk Google", { vm.connect(context as Activity) })
                     if (state.needsReconnect) {
                         MetaText("Wymagane ponowne połączenie: ${state.reason ?: "zgoda wygasła"}")
+                    }
+                }
+            }
+
+            DividerSoft()
+            Text("Wygląd", style = MaterialTheme.typography.titleMedium)
+            MetaText(
+                "Motyw zmienia tylko kolory. Na e-inku jasny zwykle wygląda lepiej; " +
+                    "na telefonie wieczorem wygodniejszy bywa ciemny."
+            )
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "system" to "Jak system",
+                    "light" to "Jasny",
+                    "dark" to "Ciemny"
+                ).forEach { (value, label) ->
+                    if (value == themeMode) {
+                        PrimaryAction(label, { onThemeMode(value) })
+                    } else {
+                        SecondaryAction(label, { onThemeMode(value) })
                     }
                 }
             }

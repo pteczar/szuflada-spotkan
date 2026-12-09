@@ -508,7 +508,7 @@ private fun TxtModeCard(
                 contentAlignment = Alignment.Center
             ) {
                 if (selected) {
-                    Text("✓", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Text("✓", style = MaterialTheme.typography.labelLarge, color = SzufladaColors.OnInk)
                 }
             }
             Spacer(Modifier.width(12.dp))
@@ -559,7 +559,7 @@ private fun TxtMeetingChoiceCard(
                 contentAlignment = Alignment.Center
             ) {
                 if (selected) {
-                    Text("✓", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Text("✓", style = MaterialTheme.typography.labelLarge, color = SzufladaColors.OnInk)
                 }
             }
             Spacer(Modifier.width(12.dp))

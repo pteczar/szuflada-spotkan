@@ -47,6 +47,14 @@ class Settings(context: Context) {
         get() = prefs.getLong(KEY_TOKEN_EXPIRY, 0L)
         set(v) = prefs.edit(commit = true) { putLong(KEY_TOKEN_EXPIRY, v) }
 
+    /**
+     * Motyw: `system` (domyślnie), `light`, `dark`. Wybór jest lokalny dla urządzenia —
+     * BOOX przy jasnym panelu wygląda lepiej, a telefon bywa używany wieczorem.
+     */
+    var themeMode: String
+        get() = prefs.getString(KEY_THEME_MODE, "system") ?: "system"
+        set(v) = prefs.edit(commit = true) { putString(KEY_THEME_MODE, v) }
+
     var notesExportFolderId: String?
         get() = prefs.getString(KEY_NOTES_EXPORT, null)
         set(v) = prefs.edit(commit = true) { putString(KEY_NOTES_EXPORT, v) }
@@ -74,6 +82,7 @@ class Settings(context: Context) {
     }
 
     private companion object {
+        const val KEY_THEME_MODE = "themeMode"
         const val KEY_DEVICE_ID = "device.id"
         const val KEY_ACCOUNT_ID = "account.id"
         const val KEY_ACCOUNT_EMAIL = "account.email"
