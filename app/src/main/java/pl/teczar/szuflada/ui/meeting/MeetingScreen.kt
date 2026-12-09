@@ -592,12 +592,13 @@ private fun PlayerCard(
             }
             Spacer(Modifier.weight(1f))
             // „Wznów od …” to skrót do ZAPISANEJ pozycji (jak w playerze audiobooków), a nie
-            // drugi przycisk play. Pokazujemy go tylko wtedy, gdy odtwarzacz stoi gdzie indziej
-            // niż zapisany postęp — inaczej robił dokładnie to samo co „play”.
+            // drugi przycisk play — to zakładka do ostatniego miejsca.
             val savedMs = state.detail?.playback?.positionMs ?: 0L
+            // Play gra zawsze od początku, więc kapsułka ma sens tylko wtedy, gdy ostatnie
+            // miejsce jest inne niż to, gdzie stoi odtwarzacz (po wejściu: 00:00 vs zapisane).
             val awayFromSaved = savedMs > 1_000 &&
                 !state.playing &&
-                kotlin.math.abs(state.positionMs - savedMs) > 1_000
+                kotlin.math.abs(state.positionMs - savedMs) > 2_000
             if (awayFromSaved) {
                 Surface(
                     color = SzufladaColors.Surface,

@@ -203,6 +203,14 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
     fun onScreenVisible() {
         visible = true
         maybeLoadPlayer(state.value.detail)
+        // Karta zawsze otwiera się na początku: play gra od zera, a ostatnie miejsce
+        // podaje kapsułka „Wznów od …”. Bez tego powrót do karty zostawiał odtwarzacz
+        // na starej pozycji i kapsułka znikała (wyglądało to jak zepsute zapamiętywanie).
+        val pc = pl.teczar.szuflada.playback.PlaybackController
+        if (pc.currentMeetingId() == meetingId && !pc.isPlaying()) {
+            pc.seekTo(0)
+            transient.value = transient.value.copy(positionMs = 0L)
+        }
     }
 
     fun onScreenHidden() {
@@ -223,7 +231,10 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
                 "absent=${audio.absent} fid=${audio.driveFileId} origin=${audio.origin}"
         )
         if (pl.teczar.szuflada.playback.PlaybackController.currentMeetingId() == meetingId) return
-        val start = detail.playback?.positionMs ?: 0L
+        // Play zawsze gra od początku (życzenie właściciela), a ostatnie miejsce pamięta
+        // kapsułka „Wznów od …”. Wcześniej karta startowała na zapisanej pozycji, przez co
+        // „Wznów” i „play” robiły dokładnie to samo.
+        val start = 0L
         pl.teczar.szuflada.playback.PlaybackController.load(
             context = getApplication(),
             track = pl.teczar.szuflada.playback.PlaybackController.Track(
@@ -235,7 +246,7 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
             startMs = start
         )
         transient.value = transient.value.copy(
-            positionMs = start,
+            positionMs = 0L,
             durationMs = detail.meeting.durationMs,
             source = if (audio.localPath != null) "device" else "drive"
         )
