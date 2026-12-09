@@ -448,24 +448,38 @@ class LibraryScanner(
         val out = ArrayList<DriveFile>()
         var token: String? = null
         var pages = 0
+        // Zbieramy dwa razy więcej niż potrzeba: porządek „po otwarciu” liczymy dopiero tutaj.
+        // Drive API nie umie sortować po `viewedByMeTime` z klauzulą `or`, a pliki utworzone
+        // przez aplikację (i przez synchronizację Dysku) w ogóle nie mają `viewedByMeTime` —
+        // wcześniejsze zapytanie z `viewedByMeTime != null` dawało pustą listę.
+        val collected = ArrayList<DriveFile>()
         do {
             val page = client.listFiles(
-                DriveQuery.build(DriveQuery.userFilesNoShortcuts(), "viewedByMeTime != null"),
+                DriveQuery.build(DriveQuery.userFilesNoShortcuts()),
                 pageToken = token,
                 pageSize = 100,
-                orderBy = "viewedByMeTime desc",
+                orderBy = "modifiedTime desc",
                 fields = DriveClient.LIST_FIELDS
             )
             for (file in page.files) {
-                if (file.viewedByMeTime == null) continue
                 if (extensionLower(file.name) !in accepted) continue
                 // Odrzucamy `x.txt.gif` i inne podwójne rozszerzenia: liczy się końcowe.
-                out += file
-                if (out.size >= limit) return out
+                collected += file
             }
             token = page.nextPageToken
             pages++
-        } while (token != null && pages < 10)
+        } while (token != null && pages < 3)
+
+        // Otwarte pliki idą pierwsze (najświeżej otwarte), a za nimi te, których nikt nie
+        // otwierał — po czasie modyfikacji. Dzięki temu wybór nigdy nie jest pusty,
+        // gdy na Dysku są transkrypty utworzone zdalnie.
+        // Znaczniki są w ISO 8601, więc porządek leksykograficzny = porządek czasu.
+        collected.sortByDescending { it.viewedByMeTime ?: it.modifiedTime ?: "" }
+        for (file in collected) {
+            if (file.viewedByMeTime == null && file.modifiedTime == null) continue
+            out += file
+            if (out.size >= limit) break
+        }
         return out
     }
 

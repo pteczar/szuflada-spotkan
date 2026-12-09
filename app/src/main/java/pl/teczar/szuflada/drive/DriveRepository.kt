@@ -967,7 +967,10 @@ class DriveRepository(
                 TxtAssignRules.nameMessage(resolved)
             )
         }
-        collisionName(targetFolder, desired, fileId)?.let { taken ->
+        // Przy potwierdzonej zamianie kolizja z plikiem, który zastępujemy, jest fałszywa:
+        // to ten sam transkrypt spotkania, tylko po drugiej stronie przeniesienia.
+        val replacedId = existing?.driveFileId?.takeIf { it != fileId && replaceConfirmed }
+        collisionName(targetFolder, desired, fileId, replacedId)?.let { taken ->
             return@withContext TxtAssignOutcome.Failed(TxtAssignProblem.NAME_IN_USE, taken)
         }
 
@@ -976,6 +979,13 @@ class DriveRepository(
         pendingRoleOperations(meetingId, OperationType.MOVE_FILE, FileRole.TXT.name)
             .forEach { db.operationDao().delete(it.operationId) }
 
+        if (replacedId != null) {
+            // Zamiana potwierdzona przez człowieka: stara kopia idzie do kosza Dysku PRZED
+            // przeniesieniem nowej, bo kolejka i tak odmówiłaby kolizji nazw. Kosz jest
+            // odwracalny, a bez tego zamiana tego samego transkryptu była nie do zrobienia.
+            runCatching { client.trashFile(replacedId) }
+            RecLog.event("txt.replace.trash fid=" + replacedId.take(8))
+        }
         val operationId = try {
             queue.enqueueMove(
                 meetingId = meetingId,
@@ -1128,7 +1138,12 @@ class DriveRepository(
     }
 
     /** Nazwa pliku, który już zajmuje to miejsce w folderze docelowym. */
-    private suspend fun collisionName(folderId: String, name: String, exceptId: String?): String? {
+    private suspend fun collisionName(
+        folderId: String,
+        name: String,
+        exceptId: String?,
+        alsoExceptId: String? = null
+    ): String? {
         val files = try {
             client.listFiles(
                 DriveQuery.build(
@@ -1143,7 +1158,7 @@ class DriveRepository(
             // Kolizję i tak sprawdzi kolejka przed przeniesieniem — tu tylko podpowiedź.
             return null
         }
-        return files.firstOrNull { it.id != exceptId }?.name
+        return files.firstOrNull { it.id != exceptId && it.id != alsoExceptId }?.name
     }
 
     private fun txtProblem(e: DriveException): TxtAssignProblem = when (e) {

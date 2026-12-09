@@ -657,3 +657,29 @@ prawdziwe udostępnienie z innej aplikacji.
   i własne przewijanie; zakładki oraz „Streszczenie” są widoczne i osiągalne.
 - Ustawienia urządzenia przywrócone: `font_scale 1.0`, `wm size reset`.
 - Otwarte: TalkBack, nawigacja klawiaturą, przełączanie zakładek w trakcie odsłuchu.
+
+## A10 — TXT z Dysku: tryb „Taka jak nagranie” ZALICZONY (1.4.8 / 116, SHA `d13a1e2e0aca2aa0`)
+
+Przebieg na Motoroli, nowe spotkanie `TestA10` (20 s nagrania):
+
+```
+Wybierz plik TXT z Dysku → luźna-notatka.txt (83 B) → TestA10 → „Taka jak nagranie”
+dialog: „Zamienić transkrypt? Spotkanie ma już transkrypt”
+klik „Zamień”
+txt.replace.trash fid=1jXXcPs-                     ← stara kopia do kosza Dysku
+txt.assign.done id=d8f20422 fid=1-Yzocea name=2026-12-09_14-39_14-40 — TestA10.txt
+baner: „Transkrypt „… — TestA10.txt” przypisany”
+```
+
+Na Dysku: plik zniknął z katalogu głównego biblioteki, jest w `2026-12-09`, nazwa z tematu,
+treść to luźna notatka. To **to samo ID** (`MOVE_FILE`, nie nowy upload) i **jeden rodzic**.
+
+### Dwie wady znalezione po drodze (oba naprawione)
+
+1. **Pusty picker** — `LibraryScanner.recentFiles` wymagał `viewedByMeTime != null`, a pliki
+   utworzone przez API i przez synchronizację Dysku tego znacznika nie mają. Teraz pobiera po
+   `modifiedTime desc` i sortuje w pamięci po `viewedByMeTime ?: modifiedTime`.
+2. **Zamiana tego samego transkryptu była nie do zrobienia** — kolizja nazw liczyła się z plikiem,
+   który właśnie zastępujemy (najpierw w repozytorium, potem w kolejce `MOVE_FILE`). Teraz
+   potwierdzona zamiana wyklucza zastępowany plik z kolizji, a stara kopia idzie do kosza
+   **przed** przeniesieniem (kosz jest odwracalny).
