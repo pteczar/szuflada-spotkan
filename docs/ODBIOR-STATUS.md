@@ -255,3 +255,10 @@ Testy jednostkowe: **22/22** (`TxtAssignRulesTest`), łącznie 184/184.
 6. Ten sam TXT wskazany innemu spotkaniu → „Ten plik jest już przypisany”.
 7. Przerwij sieć po potwierdzeniu → komunikat o kolejce (bez „zapisano”); po powrocie sieci
    plik ma jedną nazwę i jednego rodzica.
+
+## Poza zakresem tego wydania (świadome odstępstwa)
+
+| Temat | Decyzja | Powód |
+|---|---|---|
+| macOS (launcher + Quick Action) | **przyszłościowo**, nie teraz | Skrypty istnieją w `desktop/macos/` i mają sprawdzoną tylko składnię (`bash -n`), nigdy nie uruchamiane na Macu. Wymóg „Windows i macOS” pochodzi z `BRIEF.md` (linia 64); dla tego wydania obowiązuje Windows. |
+| R8 / `isShrinkResources` / kompaktyzacja | **po odbiorze funkcji** | To jedyna zmiana, która unieważnia dowody z A01–A16: minifikacja dotyka refleksji (Workery WorkManagera, Media3 session/service, Room), więc po jej włączeniu trzeba by powtórzyć cały odbiór na BOOX-ie i Motoroli. APK 51 MB przy instalacji „z pliku” nie jest problemem, a ryzyko cichych błędów w wydaniu jest realne. |

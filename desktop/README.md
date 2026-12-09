@@ -1,5 +1,9 @@
 # Transkrybuj nagranie — lokalny Whisper dla Windows i macOS
 
+> **Status tego wydania:** obsługiwany i sprawdzony jest **Windows**. Wersja macOS jest
+> przygotowana przyszłościowo (`macos/`), ale nie została uruchomiona na Macu — nie traktuj jej
+> jako zweryfikowanej.
+
 Narzędzie desktopowe do akcji **Transkrybuj nagranie**: wskazujesz plik `.m4a`
 nagrany przez aplikację Szuflada, a lokalny model Whisper tworzy obok niego
 plik `<ta sama nazwa bazowa>.txt` w UTF-8 bez BOM, z jednym segmentem na

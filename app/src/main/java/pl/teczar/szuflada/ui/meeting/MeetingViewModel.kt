@@ -585,11 +585,17 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
             val linked = auto?.linked == true
             transient.value = transient.value.copy(busy = false)
             if (linked) {
-                val count = runCatching { ServiceLocator.indexer.index(meetingId, force = true) }.getOrDefault(0)
+                var count = runCatching { ServiceLocator.indexer.index(meetingId, force = true) }.getOrDefault(0)
+                if (count == 0) {
+                    // Plik zapisany na Dysku tuż przed testem bywa jeszcze niewgrany do chmury:
+                    // indekser czyta wersję z chmury i widzi pustkę. Jedna ponowna próba.
+                    kotlinx.coroutines.delay(4000)
+                    count = runCatching { ServiceLocator.indexer.index(meetingId, force = true) }.getOrDefault(0)
+                }
                 transient.value = transient.value.copy(
                     message = when {
                         count > 0 -> "Transkrypt dołączony z folderu spotkania. Cytaty gotowe."
-                        count == 0 -> "Transkrypt nie zawiera tekstu."
+                        count == 0 -> "Transkrypt jest pusty albo plik jeszcze się wgrywa na Dysk. Spróbuj odświeżyć za chwilę."
                         else -> "Transkrypt jest na Dysku, ale nie udało się go odczytać. Spróbuj po połączeniu z siecią."
                     }
                 )
