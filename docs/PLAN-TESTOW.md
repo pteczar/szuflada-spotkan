@@ -628,3 +628,20 @@ pasek **„Trafienie 1 z 14”**. Strzałki ‹ ›: **1 → 2 → 3 z 14**. „
   `notatka.pdf` z `PdfShareRules.FALLBACK_FILE_NAME` potwierdza, że `queryDisplayName` dostał null.
 - Ścieżkę sukcesu trzeba potwierdzić **jednym gestem z BOOX Notes** (Udostępnij → Szuflada).
   Logika przypisania pokryta 18 testami (`PdfShareRulesTest`).
+
+### A11 — DZIAŁA na urządzeniu (1.4.1, 14:15)
+
+Przemek udostępnił PDF z BOOX Notes; dalej poszło samo:
+
+```
+pdf.attach id=ac894604 name=Notebook-1.pdf replace=false
+queue.run due=1 types=UPLOAD_PDF
+refresh.mid id=ac894604 … files=Notebook-1.pdf=1Sshd1ea/ac894604/PDF
+link.mid skip=ac894604 role=PDF existing=1Sshd1ea     ← powiązanie po mid, nie po nazwie
+baner: „Notatka PDF przypisana do spotkania „DlugieTest”.”
+```
+
+Dysk: `Notebook-1.pdf` w `2026-12-09`. Karta: zakładka **Notatka PDF** z plikiem i zoomem − / +.
+Pytanie „Temat z notatki PDF” (Propozycja: Notebook-1) → **Pomiń** zostawia `DlugieTest`.
+Wniosek z wcześniejszych prób: `adb shell` nie nada grantu URI, więc tę ścieżkę potwierdza tylko
+prawdziwe udostępnienie z innej aplikacji.
