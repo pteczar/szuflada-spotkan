@@ -755,6 +755,43 @@ private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingVi
             Spacer(Modifier.width(4.dp))
             SecondaryAction("+", { zoom = (zoom + 0.5f).coerceAtMost(3f) })
         }
+        // Adnotacji (pismo odręczne z BOOX) nie narysuje PdfRenderer, ale zewnętrzny czytnik
+        // owszem. Dlatego notatkę można otworzyć poza aplikacją albo wprost na Dysku.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val localPath = localFile
+            if (localPath != null) {
+                SecondaryAction("Otwórz w czytniku", {
+                    runCatching {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            context,
+                            context.packageName + ".fileprovider",
+                            java.io.File(localPath)
+                        )
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                            .setDataAndType(uri, "application/pdf")
+                            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        context.startActivity(
+                            android.content.Intent.createChooser(intent, "Otwórz notatkę PDF")
+                        )
+                    }.onFailure { error = it.message ?: "Brak aplikacji do PDF" }
+                })
+            }
+            if (file.driveFileId != null) {
+                SecondaryAction("Pokaż na Dysku", {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://drive.google.com/file/d/${file.driveFileId}/view")
+                            )
+                        )
+                    }.onFailure { error = it.message }
+                })
+            }
+        }
         if (hasAnnots && !loading && localFile != null) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(

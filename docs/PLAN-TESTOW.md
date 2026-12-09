@@ -774,3 +774,20 @@ o temat z **nowej** nazwy („Teraz: DlugieTest, Propozycja: Akamai”) — „P
 Dodane: `data/PdfAnnots.kt` (skanowanie pliku porcjami po 1 MB z zakładką na granicy), baner na
 karcie „Ta notatka ma odręczne pismo zapisane jako adnotacje PDF… otwórz plik w czytniku”, log
 `pdf.annots`. Testy `PdfAnnotsTest` (4) — razem **188/188**.
+
+### A16 — przypięta kopia grana offline (1.4.15 / 123, SHA `f5e16a461d10b26d`)
+
+BOOX: „Zachowaj offline” na spotkaniu 15:41 → biblioteka pokazuje chip **„Pobrano offline”**,
+karta „Odsłuch z urządzenia”. Aplikacja zamknięta (`am force-stop`), WiFi wyłączone, ponowne
+uruchomienie: karta otwiera się z Dysku bez sieci, „play” gra z kopii — licznik `00:08 → 00:15`
+z 00:16, po chwili **„Wznów od 00:15”**. WiFi przywrócone.
+
+### A11 — pismo odręczne w notatce: dwa wyjścia z aplikacji
+
+`PdfRenderer` adnotacji nie rysuje, więc na karcie są teraz dwa przyciski:
+
+- **„Otwórz w czytniku”** — `FileProvider` (`…fileprovider`) + `ACTION_VIEW` z `application/pdf`;
+  systemowy wybór pokazał Drive PDF Viewer, Files by Google, Gemini. W **Drive PDF Viewer pismo
+  jest widoczne** (potwierdzone zrzutem: linijki, strzałki, „18:00", „22:00").
+- **„Pokaż na Dysku”** — otwiera `drive.google.com/file/d/<id>/view` (przy kilku kontach Drive
+  pyta o konto).

@@ -26,7 +26,7 @@ Testy jednostkowe: 162/162 (w tym `TopicMergeRuleTest` 17, `PdfShareRulesTest` 1
 | A13 | **zaliczony** | Tryb **Treść** + „Objective” → 14 trafień; po dotknięciu karta otwiera Transkrypt, przewija do trafienia, fragment na `#DCE3CB` (kontrast 12,5:1, ramka `#77815F` 4,1:1, potwierdzone pikselowo), pasek **„Trafienie 1 z 14”**, strzałki 1→2→3, „Wyczyść filtr” chowa pasek. 13 testów `TranscriptHitsTest`. |
 | A14 | częściowo | Utrata zgody Google pokazana wprost („Sesja Google wygasła…"), kolejka czeka i wznawia się po ponownym połączeniu — potwierdzone dziś. Konflikt dwóch edycji tematu — niewykonany. |
 | A15 | **częściowo** | Układ i kontrast zrobione (zakładki przy czcionce 1,3; nagłówek 60% z scrollem; `BorderDisabled` 5,14:1). Dodana obwódka fokusu na wierszach i banerze. **Otwarte:** nawigacja D-pad/TAB nie przechodzi na wiersze listy (fokus siedzi w szukajce/kontenerze, `ENTER` otwiera pierwsze spotkanie — fokus jest, ale niewidoczny), TalkBack. |
-| A16 | częściowo | Instalacja nakładkowa z tym samym podpisem zachowuje dane — wykonana dziś wielokrotnie (16→26), migracja bazy 1→2 przeszła bez utraty wpisów. Przypięta kopia i zakładka odsłuchu w tej próbie — niewykonane. |
+| A16 | **zaliczony (rdzeń)** | Przypięcie → chip „Pobrano offline”; po `force-stop` i wyłączeniu WiFi karta otwiera się i gra z kopii (licznik 00:08 → 00:15 z 00:16, „Wznów od 00:15”). **Otwarte:** usunięcie kopii przy braku sieci (A06 — odmowa działa), przypięcie wielu spotkań naraz. |
 
 ## Co doszło dziś do zakresu (poza ODBIOR-E2E)
 
