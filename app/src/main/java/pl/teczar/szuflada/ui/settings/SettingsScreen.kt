@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -66,7 +67,9 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenFolders: () 
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(16.dp)
+                // Na BOOX-ie akapity szły na całą szerokość (ponad 120 znaków w linii).
+                .widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Konto", style = MaterialTheme.typography.titleMedium)
@@ -78,7 +81,6 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenFolders: () 
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(state.email ?: "Konto Google", style = MaterialTheme.typography.bodyLarge)
-                            MetaText("Połączono")
                         }
                         StatusChip("Połączono", ChipTone.OK)
                     }
@@ -97,7 +99,6 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenFolders: () 
             Text("Biblioteka", style = MaterialTheme.typography.titleMedium)
             MetaText(state.folderName ?: "Nie wybrano folderu")
             PrimaryAction("Przeglądaj foldery", onOpenFolders, enabled = state.connected)
-            Spacer(Modifier.height(4.dp))
             MetaText("Oba urządzenia muszą wskazać ten sam folder, aby widzieć tę samą szufladę.")
 
             DividerSoft()

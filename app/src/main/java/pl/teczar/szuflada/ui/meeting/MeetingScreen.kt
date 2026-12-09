@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
@@ -45,6 +46,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -273,11 +277,26 @@ fun MeetingScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                TextButton(onClick = { vm.openTopicDialog() }) { Text("Zmień temat") }
+                // „Zmień temat” musi startować w tej samej linii co tytuł. Wersja z obwódką
+                // miała wewnętrzny padding 16 dp, więc tekst był wcięty względem tytułu
+                // i cały blok wyglądał krzywo. Link z podkreśleniem trzyma lewą krawędź,
+                // a wysokość 48 dp zachowuje cel dotykowy.
+                TextButton(
+                    onClick = { vm.openTopicDialog() },
+                    modifier = Modifier.height(48.dp),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text(
+                        "Zmień temat",
+                        style = MaterialTheme.typography.labelLarge,
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+                    )
+                }
                 if (meeting.interrupted) {
                     StatusChip("Nagranie przerwane — zapisana część jest dostępna", ChipTone.WARN)
                     Spacer(Modifier.height(8.dp))
                 }
+                Spacer(Modifier.height(12.dp))
                 PlayerCard(
                     state,
                     vm::togglePlayback,
@@ -295,7 +314,7 @@ fun MeetingScreen(
                 tabs = listOf("Podsumowanie", "Transkrypt", "Notatka PDF"),
                 selectedIndex = tab,
                 onSelect = { tab = it },
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
             when (tab) {
                 0 -> SummaryTab(
@@ -425,6 +444,7 @@ private fun buildNamePreview(m: pl.teczar.szuflada.data.MeetingEntity?): String 
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun PlayerCard(
     state: MeetingUiState,
     onToggle: () -> Unit,
@@ -465,19 +485,25 @@ private fun PlayerCard(
     Column(
         Modifier
             .fillMaxWidth()
+            // Ta sama czytelna kolumna co treść: na BOOX-ie karta na 1800 px rozstrzeliwała
+            // przyciski na całą szerokość.
+            .widthIn(max = 640.dp)
             .background(SzufladaColors.Highlight, RoundedCornerShape(12.dp))
-            .padding(12.dp)
+            .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = { if (audio?.absent != true) onToggle() },
-                modifier = Modifier.width(56.dp).heightIn(min = 48.dp)
+                modifier = Modifier
+                    .size(48.dp)
+                    .border(1.dp, SzufladaColors.BorderStrong, RoundedCornerShape(24.dp))
             ) {
                 Icon(
                     if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = if (state.playing) "Wstrzymaj odtwarzanie" else "Odtwórz nagranie"
                 )
             }
+            Spacer(Modifier.width(12.dp))
             TimeText(formatDuration(state.positionMs))
             Text(" / ", color = SzufladaColors.InkMuted)
             TimeText(formatDuration(duration))
@@ -487,12 +513,23 @@ private fun PlayerCard(
         if (audio?.absent == true) {
             TextButton(onClick = { askDelete = true }) { Text("Usuń wpis") }
         }
+        // Domyślne kolory suwaka na e-inku dawały tor prawie identyczny z tłem karty —
+        // widać było tylko kropkę i pionową kreskę. Tor musi mieć własny kontrast.
         Slider(
             value = if (duration > 0) (sliderValue.toFloat() / duration).coerceIn(0f, 1f) else 0f,
             onValueChange = { sliderValue = (it * duration).toLong() },
-            onValueChangeFinished = { onSeek(sliderValue); onSave() }
+            onValueChangeFinished = { onSeek(sliderValue); onSave() },
+            colors = SliderDefaults.colors(
+                thumbColor = SzufladaColors.Ink,
+                activeTrackColor = SzufladaColors.Ink,
+                inactiveTrackColor = SzufladaColors.BorderDisabled
+            )
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(4.dp))
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             // Skok liczy się w ViewModelu, żeby nie wyjść za długość nagrania i żeby
             // powiedzieć wprost, gdy nie ma już gdzie skoczyć (krótkie nagrania).
             SecondaryAction("−15 s", { onSeekBy(-15_000, duration) })
@@ -533,7 +570,12 @@ private fun SummaryTab(
 ) {
     val segments = state.detail?.segments.orEmpty()
     val hasTxt = state.detail?.hasTxt == true
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(
+        // Na BOOX-ie linia miała ~150 znaków; czytelna kolumna jest węższa.
+        modifier = Modifier.widthIn(max = 640.dp),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         if (!hasTxt) {
             item {
                 EmptyBlock(
@@ -664,7 +706,8 @@ private fun TranscriptTab(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(16.dp),
-            modifier = Modifier.weight(1f)
+            // Czytelna kolumna także na BOOX-ie — pełna szerokość tabletu to ~150 znaków w linii.
+            modifier = Modifier.weight(1f).widthIn(max = 640.dp)
         ) {
             items(segments, key = { it.ordinal }) { segment ->
                 val hit = current?.takeIf { it.segmentOrdinal == segment.ordinal }

@@ -99,7 +99,14 @@ fun RecordingScreen(state: RecordingUiState, onBack: () -> Unit, onStop: () -> U
                 Text(state.error!!, color = SzufladaColors.Danger)
             }
             Text(
-                "Możesz wrócić do BOOX Notes i pisać rysikiem. Nagrywanie działa dalej, także przy zgaszonym ekranie.",
+                // Na telefonie zdanie o BOOX Notes i rysiku było bez sensu.
+                if (android.os.Build.MANUFACTURER.contains("onyx", true) ||
+                    android.os.Build.MODEL.contains("BOOX", true)
+                ) {
+                    "Możesz wrócić do BOOX Notes i pisać rysikiem. Nagrywanie działa dalej, także przy zgaszonym ekranie."
+                } else {
+                    "Możesz zablokować ekran albo przejść do innej aplikacji — nagrywanie działa dalej."
+                },
                 style = MaterialTheme.typography.bodyLarge
             )
             Spacer(Modifier.height(8.dp))

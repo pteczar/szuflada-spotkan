@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
@@ -113,8 +114,25 @@ fun LibraryScreen(
 
     Scaffold(
         containerColor = SzufladaColors.Surface,
-        floatingActionButton = {
-            if (!recording.active) RecordAction(onClick = onStartRecording)
+        // Przycisk nagrywania siedzi w pasku dolnym, nie jako „pływający” FAB: na e-inku
+        // FAB zasłaniał ostatni wiersz listy (czas trwania i strzałkę), a przy 1.3x tym bardziej.
+        bottomBar = {
+            if (!recording.active) {
+                Column(Modifier.background(SzufladaColors.Surface)) {
+                    DividerSoft()
+                    // Na tablecie pełna szerokość robiła z tego pas 1000 dp — pigułka ma sens
+                    // do ~420 dp i jest wyśrodkowana, a na telefonie wypełnia dostępne miejsce.
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        RecordAction(
+                            onClick = onStartRecording,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 420.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    }
+                }
+            }
         },
         topBar = {
             TopAppBar(
@@ -176,7 +194,7 @@ fun LibraryScreen(
             }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
             ) {
                 itemsIndexed(state.rows, key = { _, row -> row.meeting.id }) { index, row ->
                     MeetingRowItem(
@@ -372,7 +390,7 @@ private fun FilterBar(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun MeetingRowItem(
     row: MeetingRow,
@@ -385,7 +403,7 @@ private fun MeetingRowItem(
             .fillMaxWidth()
             .focusRing()
             .combinedClickable(onClick = onOpen, onLongClick = onLongClick)
-            .padding(vertical = 14.dp)
+            .padding(vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -406,7 +424,12 @@ private fun MeetingRowItem(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // FlowRow, nie Row: przy czcionce 1.3x trzy chipy nie mieściły się w jednej linii
+        // i wychodziły za prawą krawędź.
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             if (row.interrupted) StatusChip("Nagranie przerwane", ChipTone.WARN)
             when (row.audioState) {
                 pl.teczar.szuflada.data.AudioState.LOCAL_ONLY ->

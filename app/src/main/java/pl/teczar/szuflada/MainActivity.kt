@@ -95,6 +95,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // BOOX domyślnie rysuje białe ikony paska statusu na jasnym tle aplikacji — pasek
+        // stawał się niewidoczny. Wymuszamy ciemne ikony (ten sam efekt co w motywie XML).
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            // Dolną nawigację Motorola rysowała jasnoszarymi ikonami na białym tle.
+            isAppearanceLightNavigationBars = true
+        }
         ServiceLocator.init(this)
         requestNotificationsIfNeeded()
         if (!ServiceLocator.drive.handleOAuthRedirect(intent?.data)) {

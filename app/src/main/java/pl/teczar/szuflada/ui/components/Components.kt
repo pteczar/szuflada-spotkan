@@ -36,6 +36,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -116,6 +118,8 @@ fun RecordAction(
                 .size(14.dp)
                 .clip(RoundedCornerShape(7.dp))
                 .background(SzufladaColors.Record)
+                // Białe obramowanie: na e-inku ciemna czerwień na atramencie zlewała się w plamę.
+                .border(1.5.dp, Color.White, RoundedCornerShape(7.dp))
         )
         Spacer(Modifier.width(10.dp))
         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -238,7 +242,24 @@ fun SzufladaTabs(
                         role = Role.Tab
                     )
                     .semantics { contentDescription = title; }
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 12.dp)
+                    // Podkreślenie rysowane na zakładce: `Box(fillMaxWidth)` wewnątrz
+                    // przewijanego rzędu dostawał szerokość 0 i był niewidoczny.
+                    .then(
+                        if (selected) {
+                            Modifier.drawBehind {
+                                val stroke = 3.dp.toPx()
+                                drawLine(
+                                    color = SzufladaColors.Ink,
+                                    start = Offset(0f, size.height - stroke / 2f),
+                                    end = Offset(size.width, size.height - stroke / 2f),
+                                    strokeWidth = stroke
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -250,13 +271,6 @@ fun SzufladaTabs(
                     color = if (selected) SzufladaColors.Ink else SzufladaColors.InkMuted,
                     maxLines = 1,
                     softWrap = false
-                )
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(if (selected) 3.dp else 1.dp)
-                        .background(if (selected) SzufladaColors.Ink else SzufladaColors.BorderSoft)
                 )
             }
         }
