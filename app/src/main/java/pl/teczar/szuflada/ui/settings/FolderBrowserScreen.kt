@@ -394,23 +394,28 @@ fun FolderBrowserScreen(
 
     if (showDelete) {
         val blockedByLibrary = isLibraryRoot
+        // Checkbox tylko przy niepustym folderze — przy pustym był zbędny i sprzeczny z komunikatem.
+        val needsAck = (deleteChildren ?: 0) > 0
         AlertDialog(
             onDismissRequest = { showDelete = false },
             title = { Text("Usunąć folder z Dysku?") },
             text = {
                 Column {
+                    val count = deleteChildren
                     Text(
-                        "Folder „${current.name}” trafi do kosza Dysku razem z zawartością. " +
-                            "Możesz go stamtąd odzyskać.",
+                        when {
+                            count == null -> "Folder „${current.name}” trafi do kosza Dysku. Możesz go stamtąd odzyskać."
+                            count == 0 -> "Folder „${current.name}” jest pusty — trafi do kosza Dysku. Możesz go stamtąd odzyskać."
+                            else -> "Folder „${current.name}” trafi do kosza Dysku razem z zawartością. Możesz go stamtąd odzyskać."
+                        },
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    deleteChildren?.let { count ->
+                    if (count != null && count > 0) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            if (count == 0) "Folder jest pusty."
-                            else "W folderze jest $count elementów — też trafią do kosza.",
+                            "W folderze jest $count elementów — też trafią do kosza.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (count == 0) SzufladaColors.InkMuted else SzufladaColors.Danger
+                            color = SzufladaColors.Danger
                         )
                     }
                     if (blockedByLibrary) {
@@ -422,17 +427,25 @@ fun FolderBrowserScreen(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = deleteAck,
-                            onCheckedChange = { deleteAck = it },
-                            enabled = !blockedByLibrary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Rozumiem, że zawartość też trafi do kosza",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                    if (needsAck) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !blockedByLibrary) { deleteAck = !deleteAck }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Checkbox(
+                                checked = deleteAck,
+                                onCheckedChange = { deleteAck = it },
+                                enabled = !blockedByLibrary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Rozumiem, że zawartość też trafi do kosza",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
                     }
                     OutlinedTextField(
                         value = deleteWord,
@@ -445,7 +458,8 @@ fun FolderBrowserScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = !blockedByLibrary && deleteAck &&
+                    enabled = !blockedByLibrary &&
+                        (!needsAck || deleteAck) &&
                         deleteWord.trim().lowercase() == "delete" && !busy,
                     onClick = {
                         scope.launch {
