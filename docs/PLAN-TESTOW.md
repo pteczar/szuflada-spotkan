@@ -866,3 +866,20 @@ razem **195/195**.
 **Osobno zauważone (do sprawdzenia):** po ręcznym wybraniu pliku karta pokazała „Transkrypt nie
 zawiera tekstu”, mimo że plik ma zdania — wygląda na to, że treść zapisana lokalnie na Dysku nie
 zdążyła się wgrać do chmury, gdy indekser ją czytał.
+
+### Windows „Transkrybuj nagranie” — naprawione (skrypt desktopowy, nie APK)
+
+Objaw: `RuntimeError: Library cublas64_12.dll is not found or cannot be loaded`, kod wyjścia 5,
+TXT nietknięty. Przyczyna: `ctranslate2` ładuje model „na sucho”, a po biblioteki CUDA sięga dopiero
+przy **pierwszej transkrypcji** — więc samo `WhisperModel(device="auto")` przechodziło, a wywalało się
+w `transcribe()`. Karta jest, sterownik jest, **brakuje runtime CUDA** (cuBLAS 12).
+
+Zmiana w `%LOCALAPPDATA%\Szuflada\whisper_transcribe.py`:
+
+- `_is_cuda_library_error()` rozpoznaje `cublas`/`cudnn`/`cuda … not found`;
+- przy takim błędzie transkrypcja **powtarza się na CPU (int8)** z komunikatem, a nie kończy kodem 5;
+- dodatkowe zabezpieczenie przy samym ładowaniu modelu (gdyby CUDA padła wcześniej).
+
+Dowód (launcher `.cmd` wołany jak z Eksploratora): 1 min nagrania → „27 segmentów z tekstem, 10.7 s”,
+`walkaB.txt` zapisany, kod wyjścia **0**. Nagranie bez mowy daje „0 segmentów” i **nie** tworzy TXT —
+to poprawne zachowanie, nie błąd.
