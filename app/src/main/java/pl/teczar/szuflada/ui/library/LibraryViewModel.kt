@@ -39,8 +39,7 @@ data class LibraryUiState(
     val rows: List<MeetingRow> = emptyList(),
     val filters: Filters = Filters(),
     val hits: List<ContentHit> = emptyList(),
-    val loading: Boolean = true,
-    val pendingImport: pl.teczar.szuflada.data.PendingImportEntity? = null
+    val loading: Boolean = true
 )
 
 @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -115,31 +114,19 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<LibraryUiState> = combine(
         repo.observeMeetings().debounce(60),
         filters,
-        hits,
-        ServiceLocator.db.pendingImportDao().observeAll()
-    ) { rows, f, h, pending ->
+        hits
+    ) { rows, f, h ->
         LibraryUiState(
             rows = applyFilters(rows, f),
             filters = f,
             hits = h,
-            loading = false,
-            pendingImport = pending.firstOrNull { it.state == "WAITING" }
+            loading = false
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
-    /** Przypisanie PDF udostępnionego z BOOX Notes do wybranego spotkania (F10). */
-    fun assignPendingPdf(item: pl.teczar.szuflada.data.PendingImportEntity, meetingId: String) {
-        viewModelScope.launch {
-            runCatching {
-                ServiceLocator.drive.queue.enqueuePdfUpload(meetingId, item.localPath, item.displayName)
-                ServiceLocator.db.pendingImportDao().delete(item.id)
-                pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
-            }
-        }
-    }
-
-    fun dismissPendingPdf(item: pl.teczar.szuflada.data.PendingImportEntity) {
-        viewModelScope.launch { ServiceLocator.db.pendingImportDao().delete(item.id) }
+    /** Komunikat spoza listy (np. po przypisaniu PDF-a) — ten sam baner co po usunięciu. */
+    fun showMessage(text: String) {
+        _message.value = text
     }
 
     private fun applyFilters(rows: List<MeetingRow>, f: Filters): List<MeetingRow> {
