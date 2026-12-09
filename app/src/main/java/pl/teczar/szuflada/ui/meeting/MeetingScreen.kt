@@ -713,6 +713,9 @@ private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingVi
     // Wykrywamy to i mówimy wprost, zamiast udawać, że notatka jest biała.
     var hasAnnots by remember { mutableStateOf(false) }
     var annotsChecked by remember(file?.driveFileId) { mutableStateOf(false) }
+    // Pop-up pokazujemy raz na plik — inaczej wracałby przy każdym wejściu w zakładkę.
+    val prefs = remember { context.getSharedPreferences("szuflada", android.content.Context.MODE_PRIVATE) }
+    var annotsDialog by remember(file?.driveFileId) { mutableStateOf(false) }
 
     if (file == null) {
         Column(Modifier.padding(16.dp)) {
@@ -742,6 +745,10 @@ private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingVi
                 }
             }.getOrDefault(false)
             annotsChecked = true
+            val id = file?.driveFileId
+            if (hasAnnots && id != null && !prefs.getBoolean("annotsShown_$id", false)) {
+                annotsDialog = true
+            }
         }
     }
 
@@ -751,6 +758,10 @@ private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingVi
             verticalAlignment = Alignment.CenterVertically
         ) {
             MetaText(file.displayName ?: "Notatka PDF", Modifier.weight(1f))
+            if (hasAnnots) {
+                SecondaryAction("i", { annotsDialog = true })
+                Spacer(Modifier.width(4.dp))
+            }
             SecondaryAction("−", { zoom = (zoom - 0.5f).coerceAtLeast(1f) })
             Spacer(Modifier.width(4.dp))
             SecondaryAction("+", { zoom = (zoom + 0.5f).coerceAtMost(3f) })
@@ -792,21 +803,54 @@ private fun PdfTab(file: MeetingFileEntity?, onAddPdf: () -> Unit, vm: MeetingVi
                 })
             }
         }
-        if (hasAnnots && !loading && localFile != null) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text(
-                    "Ta notatka ma odręczne pismo zapisane jako adnotacje PDF. " +
-                        "Podgląd w aplikacji rysuje tylko tło — otwórz plik w czytniku PDF, żeby je zobaczyć.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SzufladaColors.InkMuted
-                )
-            }
-        }
         when {
             loading -> MetaText("Pobieranie PDF z Dysku…", Modifier.padding(16.dp))
             error != null -> EmptyBlock("Nie udało się otworzyć PDF", error, "Ponów", onAddPdf, Modifier.padding(16.dp))
             localFile == null -> EmptyBlock("PDF jest tylko na Dysku", "Dotknij Dodaj PDF, aby pobrać plik.", null, null)
             else -> PdfPages(File(localFile!!), zoom)
+        }
+        if (annotsDialog) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {
+                    annotsDialog = false
+                    file?.driveFileId?.let { prefs.edit().putBoolean("annotsShown_$it", true).apply() }
+                },
+                title = { Text("Pismo odręczne może być niewidoczne") },
+                text = {
+                    Text(
+                        "Ta notatka ma odręczne pismo zapisane jako adnotacje PDF. " +
+                            "Szuflada rysuje tylko tło strony — żeby zobaczyć pismo, otwórz plik " +
+                            "w czytniku PDF albo na Dysku."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        annotsDialog = false
+                        file?.driveFileId?.let { prefs.edit().putBoolean("annotsShown_$it", true).apply() }
+                        localFile?.let { path ->
+                            runCatching {
+                                val uri = androidx.core.content.FileProvider.getUriForFile(
+                                    context,
+                                    context.packageName + ".fileprovider",
+                                    File(path)
+                                )
+                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                    .setDataAndType(uri, "application/pdf")
+                                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                context.startActivity(
+                                    android.content.Intent.createChooser(intent, "Otwórz notatkę PDF")
+                                )
+                            }.onFailure { error = it.message ?: "Brak aplikacji do PDF" }
+                        }
+                    }) { Text("Otwórz w czytniku") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        annotsDialog = false
+                        file?.driveFileId?.let { prefs.edit().putBoolean("annotsShown_$it", true).apply() }
+                    }) { Text("Zamknij") }
+                }
+            )
         }
     }
 }

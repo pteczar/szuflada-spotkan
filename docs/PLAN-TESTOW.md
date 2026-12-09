@@ -791,3 +791,15 @@ z 00:16, po chwili **„Wznów od 00:15”**. WiFi przywrócone.
   jest widoczne** (potwierdzone zrzutem: linijki, strzałki, „18:00", „22:00").
 - **„Pokaż na Dysku”** — otwiera `drive.google.com/file/d/<id>/view` (przy kilku kontach Drive
   pyta o konto).
+
+### Adnotacje PDF — pop-up zamiast banera (1.4.16 / 124, SHA `bcb6568a42a73de5`)
+
+Banner zajmował miejsce na karcie, więc zamieniony na **pop-up raz na plik** (`AlertDialog`):
+
+- tytuł „Pismo odręczne może być niewidoczne”, treść o adnotacjach i dwa wyjścia,
+- przyciski **„Otwórz w czytniku”** (od razu `ACTION_VIEW` z FileProvidera) i **„Zamknij”**,
+- zapamiętane w `SharedPreferences` (`annotsShown_<fileId>`), więc nie wraca przy każdym wejściu,
+- przy nazwie pliku zostaje mała ikonka **„i”**, która otwiera ten sam pop-up ponownie.
+
+Sprawdzone na MOTO: pop-up przy pierwszym wejściu w zakładkę, po „Zamknij” i przełączeniu
+zakładek **nie wraca**, ikonka „i” otwiera go z powrotem i da się zamknąć.
