@@ -1,12 +1,13 @@
-# Odbiór E2E — mapa stanu (2026-12-08, 1.3.43 / 63)
+# Odbiór E2E — mapa stanu (2026-12-09, 1.4.1 / 109)
 
 Ten plik nie zastępuje `ODBIOR-E2E.md`. Zbiera **dowody z dzisiejszych testów** i mówi wprost,
 które scenariusze są zamknięte, a które wymagają sesji odbiorczej (90 min ciągłego nagrania).
 
-Wersja: **1.3.25 (45)**, SHA-256 `dbc3128d0b5258e7…`, certyfikat SHA-1
+Wersja: **1.4.1 (109)**, SHA-256 `93a06acf08cd08d1…`, certyfikat SHA-1
 `25:D4:A2:71:BE:08:53:3C:97:27:34:ED:35:39:87:35:9D:94:A6:8D`.
 Urządzenia: Motorola moto g200 5G (Android 12), BOOX Note Air5 C (Android 15, firmware 4.2.1).
-Testy jednostkowe: 98/98.
+Testy jednostkowe: 162/162 (w tym `TopicMergeRuleTest` 17, `PdfShareRulesTest` 18,
+`SummaryParagraphTest` 12, `TranscriptHitsTest` 13).
 
 | ID | Status | Dowód / czego brakuje |
 |---|---|---|
@@ -15,16 +16,16 @@ Testy jednostkowe: 98/98.
 | A03 | **zaliczony (rdzeń)** | Ubicie procesu 20:26:13 (`am force-stop`) w trakcie zapisu; po starcie: `recover.sessions` → `recover.dir` → `recover.mux ok frames=852` → `recover.persist ok` → `recover.sessionDelete`. Sesja ~20 s (start 20:25:52,9), odzyskane 17,0 s → **ubytek końcówki ~3 s** (kryterium ≤5 s). Wpis widoczny jako **„Nagranie przerwane”**, audio zapisane, sierot brak. Niesprawdzone: wyciszenie przez system/połączenie, brak miejsca. |
 | A04 | **zaliczony (rdzeń)** | Dwa urządzenia, ten sam dzień, ten sam `mid`. **Zmiana nazwy dochodzi na drugie urządzenie**: Motorola „Rename" → BOOX po odświeżeniu pokazuje „Rename" (`import.file base=… — Rename mid=cd0697ca…`). Wymagało poprawki: import odczytuje teraz temat z nazwy pliku (`NameBuilder.topicFromBase`). Kolizja dwóch identycznych tematów — nadal niesprawdzona. |
 | A05 | częściowo | Stop bez sieci: nagrania lokalne czekały i wysłały się po ponownym połączeniu konta. Wymuszone błędy (zła suma, kosz, limit miejsca) — niewykonane. |
-| A06 | **zaliczony (rdzeń)** | Przyczyna błędu: `pin()` pobierał plik, ale nie aktualizował rekordu audio, więc stan `PINNED` nigdy nie powstawał. Po naprawie: „Zachowaj offline" → chip **„Pobrano offline"**, karta **„Odsłuch z urządzenia"**; po restarcie z włączonym trybem samolotu kopia dalej widoczna i wskazywana lokalnie; „Usuń pobraną kopię" → powrót do „Odsłuch z Dysku". Nie sprawdzone: przerwanie pobierania i zajęcie pliku podczas odsłuchu. |
-| A07 | częściowo | Odsłuch z Dysku działa (00:09 / 00:27). Wznawianie po cofnięciu i synchronizacja pozycji między urządzeniami — niewykonane. |
+| A06 | **zaliczony (rdzeń)** | Przyczyna błędu: `pin()` pobierał plik, ale nie aktualizował rekordu audio, więc stan `PINNED` nigdy nie powstawał. Po naprawie: „Zachowaj offline" → chip **„Pobrano offline"**, karta **„Odsłuch z urządzenia"**; po restarcie z włączonym trybem samolotu kopia dalej widoczna i wskazywana lokalnie; „Usuń pobraną kopię" → powrót do „Odsłuch z Dysku". Nie sprawdzone: przerwanie pobierania i zajęcie pliku podczas odsłuchu. **Bez sieci** „Usuń pobraną kopię” → odmowa z banerem „Nie można potwierdzić, że nagranie jest…” i OK, kopia zostaje (1.3.87). |
+| A07 | **zaliczony (rdzeń)** | Odsłuch z Dysku i wznawianie pozycji. Po przebudowie scalania (1.3.87): przesunięcie na BOOX → `state.push Published`, Motorola po otwarciu pokazuje ten sam czas **00:33** i temat `KonfB`. |
 | A08 | częściowo | Skrypt desktopowy uruchomiony realnie: M4A 18 s → TXT, 4 segmenty, format `[HH:MM:SS.mmm]`, UTF-8 bez BOM, nazwa z polskimi znakami i pauzą, atomowy zapis. Fallback CPU int8 zadziałał (brak CUDA). **Jakość `small` za słaba dla polskiego** — do decyzji `medium`. Nie sprawdzono: nagranie z urządzenia (audio w pamięci wewnętrznej, adb nie odczyta) i dołączenie pary na drugim urządzeniu. |
 | A09 | niewykonany | Autołączenie TXT/PDF poza biblioteką. |
 | A10 | niewykonany | Przenoszenie TXT i tryby nazw. |
-| A11 | niewykonany | PDF z BOOX Notes przez Share — intent przyjęty, brak wyboru spotkania i potwierdzenia. |
-| A12 | częściowo | Zakładki i cytaty deterministyczne działają na TXT; brak akapitu streszczenia (tylko „Wybrane fragmenty"). Materiału TXT do testu na urządzeniu brak. |
-| A13 | częściowo | Wyszukiwanie po temacie i dacie działa; trafienie w treści wymaga TXT. |
+| A11 | **ekran gotowy, przypisanie do potwierdzenia** | Intent `ACTION_SEND`/`ACTION_VIEW` otwiera „Przypisz notatkę PDF”: nazwa pliku, lista spotkań od najnowszego, „Ma już notatkę PDF” + „Zamień notatkę”, anulowanie bez wpisu w bazie, polskie błędy („Nie udało się odczytać pliku”, „Plik jest pusty”). Przypisanie po `mid`, kopia w `filesDir/pdf/pdf-<mid>-…`. **Ścieżka sukcesu niepotwierdzona na urządzeniu**: `adb shell` nie może nadać grantu URI (nie jest właścicielem pliku), więc odczyt kończy się fallbackiem `notatka.pdf` i błędem. Potrzebny jeden gest: BOOX Notes → Udostępnij → Szuflada. Logika: 18 testów `PdfShareRulesTest`. |
+| A12 | **zaliczony** | Realny transkrypt 61 min, BOOX: akapit **855 znaków, 4 zdania** nad „Wybranymi fragmentami”, kolejność zgodna z nagraniem, bez powtórzeń. Poprawka po pierwszym przebiegu: zdania >320 znaków cięte po przecinkach (kawałki ≥80), limit akapitu 900 znaków z minimum trzech zdań. 12 testów `SummaryParagraphTest`. |
+| A13 | **zaliczony** | Tryb **Treść** + „Objective” → 14 trafień; po dotknięciu karta otwiera Transkrypt, przewija do trafienia, fragment na `#DCE3CB` (kontrast 12,5:1, ramka `#77815F` 4,1:1, potwierdzone pikselowo), pasek **„Trafienie 1 z 14”**, strzałki 1→2→3, „Wyczyść filtr” chowa pasek. 13 testów `TranscriptHitsTest`. |
 | A14 | częściowo | Utrata zgody Google pokazana wprost („Sesja Google wygasła…"), kolejka czeka i wznawia się po ponownym połączeniu — potwierdzone dziś. Konflikt dwóch edycji tematu — niewykonany. |
-| A15 | niewykonany | Wąskie okno, powiększona czcionka, czytnik ekranu. Kontrast `PrimaryAction` disabled 1,89:1 pozostaje otwarty. |
+| A15 | częściowo | Kontrast `PrimaryAction` disabled: **1,89:1 → 5,14:1** (nowa barwa `BorderDisabled` `#6A6F67`, biel na niej). Wąskie okno, powiększona czcionka, czytnik ekranu — nadal otwarte. |
 | A16 | częściowo | Instalacja nakładkowa z tym samym podpisem zachowuje dane — wykonana dziś wielokrotnie (16→26), migracja bazy 1→2 przeszła bez utraty wpisów. Przypięta kopia i zakładka odsłuchu w tej próbie — niewykonane. |
 
 ## Co doszło dziś do zakresu (poza ODBIOR-E2E)
