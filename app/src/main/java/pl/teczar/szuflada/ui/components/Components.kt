@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,9 +30,11 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -347,3 +351,109 @@ fun DividerSoft(modifier: Modifier = Modifier) {
  * (np. wiersz listy) jest dla TalkBacka „przyciskiem bez nazwy”, a tekst obok czyta osobno.
  */
 fun Modifier.mergeForA11y(): Modifier = this.semantics(mergeDescendants = true) {}
+
+/** Ton komunikatu: kolor obwódki, ikony i tytułu. */
+enum class NoticeTone { OK, INFO, WARN, DANGER }
+
+/**
+ * Pasek komunikatu w jednym stylu dla całej aplikacji.
+ *
+ * Wcześniej każde miejsce rysowało własny `Row` z tłem `Highlight` i napisem „OK” —
+ * po usunięciu spotkania wyglądało to jak przypadkowy szary pas bez informacji,
+ * co się właściwie stało. Teraz: ikona w kółku, tytuł, treść i „Zamknij”.
+ */
+@Composable
+fun NoticeBanner(
+    tone: NoticeTone,
+    title: String,
+    text: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = when (tone) {
+        NoticeTone.OK -> SzufladaColors.Ok
+        NoticeTone.INFO -> SzufladaColors.InkMuted
+        NoticeTone.WARN -> SzufladaColors.Danger
+        NoticeTone.DANGER -> SzufladaColors.Danger
+    }
+    val glyph = when (tone) {
+        NoticeTone.OK -> pl.teczar.szuflada.R.drawable.ic_check
+        NoticeTone.INFO -> pl.teczar.szuflada.R.drawable.ic_info
+        NoticeTone.WARN -> pl.teczar.szuflada.R.drawable.ic_warning
+        NoticeTone.DANGER -> pl.teczar.szuflada.R.drawable.ic_delete
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth().widthIn(max = 640.dp),
+        color = SzufladaColors.Highlight,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+    ) {
+        Row(
+            // Prawy margines mniejszy, bo przycisk × ma wbudowane 48 dp pola dotyku.
+            Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(accent.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = androidx.compose.ui.res.painterResource(glyph),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = accent
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            // 2 dp od góry: linia tytułu siedzi optycznie w środku kółka ikony.
+            Column(Modifier.weight(1f).padding(top = 2.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                    color = SzufladaColors.Ink
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        lineHeight = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp)
+                    ),
+                    color = SzufladaColors.InkMuted
+                )
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_close),
+                    contentDescription = "Zamknij komunikat",
+                    modifier = Modifier.size(18.dp),
+                    tint = SzufladaColors.InkMuted
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Dobiera ton i tytuł do treści komunikatu. ViewModel przekazuje dziś sam tekst,
+ * więc tytuł wynika ze słów kluczowych; nowe komunikaty mogą dostać własny nagłówek.
+ */
+data class Notice(val title: String, val tone: NoticeTone)
+
+fun noticeFor(text: String): Notice {
+    val lower = text.lowercase()
+    return when {
+        lower.contains("kosz") || lower.contains("usuni") ->
+            if (lower.contains("nie udało") || lower.contains("odmów") || lower.contains("nie można"))
+                Notice("Nie udało się usunąć", NoticeTone.DANGER)
+            else Notice("Usunięto do kosza", NoticeTone.DANGER)
+        lower.contains("nie udało") || lower.contains("błąd") || lower.contains("odmów") ||
+            lower.contains("brak") || lower.contains("nie można") -> Notice("Uwaga", NoticeTone.WARN)
+        lower.contains("wgran") || lower.contains("wysł") || lower.contains("zapis") ->
+            Notice("Wysłano", NoticeTone.INFO)
+        else -> Notice("Gotowe", NoticeTone.OK)
+    }
+}

@@ -141,6 +141,46 @@ class FolderBrowser(
         return RootVerdict.Ok(FolderEntry(file.id, file.name))
     }
 
+    /**
+     * Usunięcie folderu z kosza na żądanie człowieka.
+     *
+     * Właściciel: „jak stworzysz folder w złym miejscu to potem tylko z Google Drive go usuniesz,
+     * tak nie może być” — dlatego kasowanie jest dostępne w przeglądarce, ale wyłącznie
+     * za świadomym potwierdzeniem: wpisane słowo `delete` **i** zaznaczony checkbox.
+     * Folder idzie do kosza Dysku (odwracalnie), razem z zawartością.
+     */
+    suspend fun trashOnRequest(folderId: String, folderName: String, typedWord: String): TrashResult {
+        if (typedWord.trim().lowercase() != "delete") {
+            return TrashResult.Refused("Wpisz słowo delete, aby potwierdzić usunięcie.")
+        }
+        val children = try {
+            client.listFiles(
+                DriveQuery.build(DriveQuery.inParents(folderId), DriveQuery.notTrashed()),
+                pageSize = 100,
+                fields = "files(id,name)"
+            ).files
+        } catch (e: DriveException) {
+            return TrashResult.Refused(e.message ?: "Nie można sprawdzić zawartości folderu.")
+        }
+        return try {
+            client.trashFile(folderId)
+            TrashResult.Trashed(folderName, children.size)
+        } catch (e: DriveException) {
+            TrashResult.Refused(e.message ?: "Nie udało się usunąć folderu.")
+        }
+    }
+
+    /** Ile elementów jest w folderze — do ostrzeżenia w oknie usuwania. */
+    suspend fun countChildren(folderId: String): Int? = try {
+        client.listFiles(
+            DriveQuery.build(DriveQuery.inParents(folderId), DriveQuery.notTrashed()),
+            pageSize = 100,
+            fields = "files(id,name)"
+        ).files.size
+    } catch (e: DriveException) {
+        null
+    }
+
     /** Zwraca komunikat błędu albo null, gdy folder został przeniesiony do kosza. */
     suspend fun trashIfEmpty(folderId: String, folderName: String, typedName: String): String? {
         if (typedName.trim() != folderName) return "Wpisana nazwa nie zgadza się z „$folderName”."
@@ -186,4 +226,10 @@ class FolderBrowser(
             .map { (it.createdTime ?: "") to it }
             .sortedBy { it.first }
     }
+}
+
+/** Wynik usunięcia folderu na żądanie człowieka. */
+sealed interface TrashResult {
+    data class Trashed(val name: String, val items: Int) : TrashResult
+    data class Refused(val message: String) : TrashResult
 }

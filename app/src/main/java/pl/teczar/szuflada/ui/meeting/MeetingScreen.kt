@@ -250,16 +250,14 @@ fun MeetingScreen(
                 }
             }
             state.message?.let { text ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(SzufladaColors.Highlight)
-                        .mergeForA11y().clickable { vm.clearMessage() }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Text("OK", style = MaterialTheme.typography.labelLarge)
+                val notice = pl.teczar.szuflada.ui.components.noticeFor(text)
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    pl.teczar.szuflada.ui.components.NoticeBanner(
+                        tone = notice.tone,
+                        title = notice.title,
+                        text = text,
+                        onClose = { vm.clearMessage() }
+                    )
                 }
             }
             Column(

@@ -340,7 +340,14 @@ class DriveRepository(
     }
 
     /** Usuwa folder z Dysku, jeśli jest pusty i nie wskazuje na niego żadne spotkanie. */
-    suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
+    /** Usunięcie dowolnego folderu z przeglądarki (walidacja: słowo `delete` + checkbox w UI). */
+suspend fun trashFolderOnRequest(entry: FolderEntry, typedWord: String): TrashResult =
+    withContext(Dispatchers.IO) { folderBrowser.trashOnRequest(entry.id, entry.name, typedWord) }
+
+suspend fun countFolderChildren(entry: FolderEntry): Int? =
+    withContext(Dispatchers.IO) { folderBrowser.countChildren(entry.id) }
+
+suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
         withContext(Dispatchers.IO) { folderBrowser.trashIfEmpty(entry.id, entry.name, typedName) }
 
     suspend fun accountInfo(): DriveAccount? = withContext(Dispatchers.IO) {
@@ -527,9 +534,9 @@ class DriveRepository(
         RecLog.event("delete.done", "mid=$meetingId alsoDrive=$alsoDrive trashed=$trashed")
         when {
             alsoDrive && trashFailed > 0 ->
-                "Usunięto spotkanie; część plików na Dysku nie została przeniesiona do kosza."
-            alsoDrive -> "Usunięto spotkanie i przeniesiono pliki na Dysku do kosza."
-            else -> "Usunięto spotkanie z tego urządzenia. Pliki na Dysku zostały."
+                "Usunięto spotkanie; część plików na Dysku nie została przeniesiona do kosza."
+            alsoDrive -> "Usunięto spotkanie i przeniesiono pliki na Dysku do kosza."
+            else -> "Usunięto spotkanie z tego urządzenia. Pliki na Dysku zostały."
         }
     }
 

@@ -1,6 +1,7 @@
 package pl.teczar.szuflada.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +58,10 @@ import pl.teczar.szuflada.ui.theme.SzufladaColors
  * Przeglądarka folderów Dysku: wejście w podfoldery, utworzenie folderu,
  * wybór folderu biblioteki, odłączenie i bezpieczne usunięcie pustego folderu.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
 @Composable
 fun FolderBrowserScreen(
     onBack: () -> Unit,
@@ -80,6 +85,10 @@ fun FolderBrowserScreen(
     var conflict by remember { mutableStateOf<FolderEntry?>(null) }
     var unlinked by remember { mutableStateOf<FolderEntry?>(null) }
     var showTrash by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
+    var deleteAck by remember { mutableStateOf(false) }
+    var deleteWord by remember { mutableStateOf("") }
+    var deleteChildren by remember { mutableStateOf<Int?>(null) }
 
     val current = stack.last()
     val isLibraryRoot = settings.rootFolderId == current.id
@@ -225,7 +234,11 @@ fun FolderBrowserScreen(
             note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 6.dp)) }
             Spacer(Modifier.height(6.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Button(
                     onClick = {
                         if (forNotes) {
@@ -261,6 +274,32 @@ fun FolderBrowserScreen(
                 }
 
                 OutlinedButton(onClick = { showCreate = true }, enabled = !busy) { Text("Nowy folder") }
+
+                // Właściciel: folder utworzony w złym miejscu musi dać się usunąć z aplikacji,
+                // a nie tylko z Dysku w przeglądarce. Kasowanie idzie do kosza, z podwójnym
+                // potwierdzeniem (checkbox + wpisane „delete”).
+                if (current.id != "root") {
+                    OutlinedButton(
+                        onClick = {
+                            deleteAck = false
+                            deleteWord = ""
+                            deleteChildren = null
+                            showDelete = true
+                            scope.launch { deleteChildren = drive.countFolderChildren(current) }
+                        },
+                        enabled = !busy,
+                        border = BorderStroke(1.dp, SzufladaColors.Danger)
+                    ) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_delete),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = SzufladaColors.Danger
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Usuń ten folder", color = SzufladaColors.Danger)
+                    }
+                }
             }
 
             if (!forNotes && (isLibraryRoot || unlinked != null)) {
@@ -350,6 +389,87 @@ fun FolderBrowserScreen(
                 }) { Text("Użyj istniejącego") }
             },
             dismissButton = { TextButton(onClick = { conflict = null }) { Text("Anuluj") } }
+        )
+    }
+
+    if (showDelete) {
+        val blockedByLibrary = isLibraryRoot
+        AlertDialog(
+            onDismissRequest = { showDelete = false },
+            title = { Text("Usunąć folder z Dysku?") },
+            text = {
+                Column {
+                    Text(
+                        "Folder „${current.name}” trafi do kosza Dysku razem z zawartością. " +
+                            "Możesz go stamtąd odzyskać.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    deleteChildren?.let { count ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            if (count == 0) "Folder jest pusty."
+                            else "W folderze jest $count elementów — też trafią do kosza.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (count == 0) SzufladaColors.InkMuted else SzufladaColors.Danger
+                        )
+                    }
+                    if (blockedByLibrary) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "To jest folder biblioteki. Najpierw użyj „Odłącz folder biblioteki”, potem usuń.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SzufladaColors.Danger
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = deleteAck,
+                            onCheckedChange = { deleteAck = it },
+                            enabled = !blockedByLibrary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Rozumiem, że zawartość też trafi do kosza",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    OutlinedTextField(
+                        value = deleteWord,
+                        onValueChange = { deleteWord = it },
+                        label = { Text("Wpisz delete, aby potwierdzić") },
+                        singleLine = true,
+                        enabled = !blockedByLibrary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !blockedByLibrary && deleteAck &&
+                        deleteWord.trim().lowercase() == "delete" && !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            when (val result = drive.trashFolderOnRequest(current, deleteWord)) {
+                                is pl.teczar.szuflada.drive.TrashResult.Trashed -> {
+                                    showDelete = false
+                                    note = "Folder „${result.name}” przeniesiony do kosza Dysku."
+                                    // Wracamy do folderu nadrzędnego: bieżący już nie istnieje.
+                                    if (stack.size > 1) {
+                                        stack = stack.dropLast(1)
+                                        load(stack.last().id)
+                                    } else {
+                                        load(current.id)
+                                    }
+                                }
+                                is pl.teczar.szuflada.drive.TrashResult.Refused -> note = result.message
+                            }
+                            busy = false
+                        }
+                    }
+                ) { Text("Usuń folder", color = SzufladaColors.Danger) }
+            },
+            dismissButton = { TextButton(onClick = { showDelete = false }) { Text("Anuluj") } }
         )
     }
 

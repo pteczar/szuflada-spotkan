@@ -115,10 +115,14 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.mutableStateOf(ServiceLocator.settings.themeMode)
             }
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            // Na e-inku (BOOX) tryb „Jak system” znaczy jasny: ciemne tło zostawia smugi
+            // przy odświeżaniu panelu, a ROM potrafi raportować noc jako włączoną.
+            val eink = android.os.Build.MANUFACTURER.contains("onyx", true) ||
+                android.os.Build.MODEL.contains("BOOX", true)
             val darkTheme = when (themeMode) {
                 "light" -> false
                 "dark" -> true
-                else -> systemDark
+                else -> systemDark && !eink
             }
             // Paski systemowe muszą zmienić kolor razem z motywem — motyw XML ma na stałe jasne tło.
             androidx.compose.runtime.LaunchedEffect(darkTheme) {
