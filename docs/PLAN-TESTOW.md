@@ -826,3 +826,10 @@ Dodane `Modifier.mergeForA11y()` (`semantics(mergeDescendants = true)`) na konte
 (wiersze biblioteki, zakładki trybu, kafle wyboru, banery) — kontener z tekstem w środku przestaje być
 „przyciskiem bez nazwy”. **Uwaga:** `uiautomator dump` nie odzwierciedla scalonej semantyki Composa,
 więc audyt „ile klikalnych bez etykiety” daje fałszywe alarmy i nie służy jako miara.
+
+### TalkBack — wyjaśnienie „mieszanki językowej” (bez zmian w kodzie)
+
+Użytkownik potwierdził uchem: TalkBack mówi polskie słowa, ale wtrąca **„double tap”, „button”**.
+To **język interfejsu TalkBacka** (ustawiony na angielski), a nie brak polskich etykiet w Szufladzie.
+Do aplikacji nic nie trzeba dopisywać; chcąc polski głos — zmiana języka TalkBacka w ustawieniach
+telefonu (Ustawienia → Dostępność → TalkBack → Język).
