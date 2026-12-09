@@ -23,6 +23,14 @@ object SummaryParagraph {
     private const val MIN_LENGTH = 20
     private const val MAX_LENGTH = 400
 
+    /** Powyżej tej długości zdanie tniemy na przecinkach — Whisper rzadko stawia kropki,
+     *  więc bez tego akapit zamienia się w jeden blok nie do czytania. */
+    private const val SOFT_LENGTH = 320
+    private const val MIN_PIECE = 80
+
+    /** Górna granica długości całego akapitu; dłuższy przestaje być streszczeniem. */
+    private const val MAX_PARAGRAPH_CHARS = 900
+
     private const val KEYWORD_BONUS_CAP = 12.0
     private const val REPEATED_WORD_WEIGHT = 1.5
     private const val MAX_WORD_WEIGHT = 4
@@ -107,7 +115,21 @@ object SummaryParagraph {
         if (chosen.isEmpty()) return ""
 
         chosen.sortWith(compareBy({ it.segmentIndex }, { it.sentenceIndex }))
-        return chosen.joinToString(" ") { tidy(it.text) }
+
+        // Sklejamy w kolejności, pilnując limitu długości akapitu — ale zawsze zostawiamy
+        // co najmniej trzy zdania, jeśli tylko były dostępne.
+        val paragraph = StringBuilder()
+        var used = 0
+        for (candidate in chosen) {
+            val sentence = tidy(candidate.text)
+            if (paragraph.isNotEmpty() && used + sentence.length > MAX_PARAGRAPH_CHARS &&
+                paragraph.count { it == '.' } >= 3
+            ) break
+            if (paragraph.isNotEmpty()) paragraph.append(' ')
+            paragraph.append(sentence)
+            used += sentence.length
+        }
+        return paragraph.toString()
     }
 
     private data class Candidate(
@@ -131,13 +153,19 @@ object SummaryParagraph {
 
         segments.forEachIndexed { segmentIndex, segment ->
             val parts = splitSentences(segment.rawText)
-            parts.forEachIndexed { sentenceIndex, part ->
-                val text = cleanSentence(part)
-                if (text.length !in MIN_LENGTH..MAX_LENGTH) return@forEachIndexed
-                if (text.none { it.isLetter() }) return@forEachIndexed
-                val key = key(text)
-                if (key.isEmpty() || !seen.add(key)) return@forEachIndexed
-                out.add(Candidate(segmentIndex, sentenceIndex, text, key, tokens(text)))
+            var pieceIndex = 0
+            parts.forEach { part ->
+                // Długie, „bezkońcówkowe” wypowiedzi tniemy na przecinkach, żeby akapit
+                // składał się z czytelnych kawałków, a nie jednego bloku na 1200 znaków.
+                for (piece in splitAtCommas(part)) {
+                    val text = cleanSentence(piece)
+                    pieceIndex++
+                    if (text.length !in MIN_LENGTH..MAX_LENGTH) continue
+                    if (text.none { it.isLetter() }) continue
+                    val key = key(text)
+                    if (key.isEmpty() || !seen.add(key)) continue
+                    out.add(Candidate(segmentIndex, pieceIndex, text, key, tokens(text)))
+                }
             }
         }
         return out
@@ -189,6 +217,34 @@ object SummaryParagraph {
         val rest = current.toString().trim()
         if (rest.isNotEmpty()) out.add(rest)
         return out
+    }
+
+    /**
+     * Tnie zdanie dłuższe niż [SOFT_LENGTH] na kawałki po przecinku, średniku albo
+     * dwukropku. Resztki krótsze niż [MIN_PIECE] doklejamy do poprzedniego kawałka,
+     * żeby nie robić urwanych ogonków.
+     */
+    private fun splitAtCommas(text: String): List<String> {
+        if (text.length <= SOFT_LENGTH) return listOf(text)
+
+        val out = ArrayList<String>()
+        val current = StringBuilder(text.length)
+        var index = 0
+        while (index < text.length) {
+            val ch = text[index]
+            current.append(ch)
+            val breakable = ch == ',' || ch == ';' || ch == ':'
+            if (breakable && current.length >= MIN_PIECE && text.length - index - 1 >= MIN_PIECE) {
+                out.add(current.toString().trim())
+                current.setLength(0)
+            }
+            index++
+        }
+        val rest = current.toString().trim()
+        if (rest.isNotEmpty()) {
+            if (out.isEmpty()) out.add(rest) else out[out.size - 1] = out.last() + " " + rest
+        }
+        return out.filter { it.isNotEmpty() }
     }
 
     private fun isTerminator(ch: Char): Boolean = ch == '.' || ch == '!' || ch == '?' || ch == '…'

@@ -598,3 +598,33 @@ aplikacja nie usuwa jedynej kopii, gdy nie może sprawdzić Dysku.
 
 Repo nie było pod gitem (był tylko `.gitignore`). Zainicjowane, baseline `7a60415` (1.3.87).
 Praca równoległa idzie w worktree: `wt-pdf` (A11), `wt-hit` (A12), `wt-hit2` (A13).
+
+## Wydanie 1.4.1 / 109 (SHA `93a06acf08cd08d1`) — A11, A12, A13
+
+Praca równoległa w trzech worktree, scalona w `72bb88e`; poprawka akapitu w `1.4.1`.
+Testy jednostkowe: **162/162**.
+
+### A12 — akapit streszczenia: DZIAŁA na urządzeniu (BOOX)
+
+Realny transkrypt 61 min: akapit **855 znaków, 4 zdania**, nad „Wybranymi fragmentami”.
+Pierwsza wersja dawała jeden blok ~1200 znaków (Whisper nie stawia kropek), więc dodane:
+cięcie zdań dłuższych niż **320 znaków** po przecinkach (kawałki ≥80 znaków), limit akapitu
+**900 znaków** z zachowaniem minimum trzech zdań. Testy: `dluga wypowiedz bez kropek…`,
+`akapit konczy sie kropka…` + 10 pozostałych.
+
+### A13 — trafienie w treści: DZIAŁA na urządzeniu (BOOX)
+
+Tryb **Treść** + „Objective” → `DlugieTest` → po dotknięciu karta otwiera **Transkrypt**,
+przewija do pierwszego trafienia, fragment na oliwkowym tle (`#DCE3CB`, kontrast 12,5:1,
+ramka `#77815F` 4,1:1 — potwierdzone pikselowo: ~2 tys. pikseli tła, 1226 pikseli ramki),
+pasek **„Trafienie 1 z 14”**. Strzałki ‹ ›: **1 → 2 → 3 z 14**. „Wyczyść filtr” chowa pasek.
+
+### A11 — PDF z Share: ekran i błędy DZIAŁAJĄ, przypisanie czeka na prawdziwe udostępnienie
+
+- `am start … ACTION_SEND` z `file://` i `content://` (DocumentsProvider, MediaStore) →
+  ekran „Udostępniono z innej aplikacji”, nazwa pliku, „Plik PDF”, lista spotkań od najnowszego.
+- Odczyt kończy się „Nie udało się odczytać pliku”, bo **`adb shell` nie może nadać grantu URI**
+  (nie jest właścicielem URI) — to ograniczenie narzędzia, nie aplikacji: fallback nazwy
+  `notatka.pdf` z `PdfShareRules.FALLBACK_FILE_NAME` potwierdza, że `queryDisplayName` dostał null.
+- Ścieżkę sukcesu trzeba potwierdzić **jednym gestem z BOOX Notes** (Udostępnij → Szuflada).
+  Logika przypisania pokryta 18 testami (`PdfShareRulesTest`).

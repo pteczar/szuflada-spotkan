@@ -132,4 +132,28 @@ class SummaryParagraphTest {
     fun selectionIsDeterministic() {
         assertEquals(SummaryParagraph.build(longSource()), SummaryParagraph.build(longSource()))
     }
+
+    @Test
+    fun `dluga wypowiedz bez kropek jest cieta na czytelne kawalki`() {
+        val runOn = "I teraz tak, " + (1..40).joinToString(", ") { "punkt numer $it jest wazny" } + " i tyle"
+        val segments = listOf(
+            seg(runOn, startMs = 0L),
+            seg("Krotka uwaga na koniec spotkania tutaj.", startMs = 5_000L),
+            seg("Druga krotka uwaga zamykajaca rozmowe.", startMs = 9_000L)
+        )
+        val paragraph = SummaryParagraph.build(segments)
+        assertTrue("akapit nie moze byc jednym blokiem", paragraph.length <= 950)
+        val longest = paragraph.split('.', ' ', '\n').maxOfOrNull { it.length } ?: 0
+        assertTrue("najdluzszy kawalek za dlugi: $longest", longest <= 340)
+    }
+
+    @Test
+    fun `akapit konczy sie kropka i nie urywa zdania`() {
+        val segments = (0 until 12).map { i ->
+            seg("To jest zdanie numer $i, ktore cos wnosi do rozmowy.", startMs = i * 1000L)
+        }
+        val paragraph = SummaryParagraph.build(segments)
+        assertTrue(paragraph.isNotEmpty())
+        assertTrue("akapit musi konczyc sie kropka", paragraph.trim().endsWith("."))
+    }
 }
