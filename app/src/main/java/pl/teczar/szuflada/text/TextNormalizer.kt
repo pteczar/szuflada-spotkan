@@ -26,38 +26,42 @@ object TextNormalizer {
     )
 
     /** Zwraca formę do porównań; puste wejście daje pusty tekst. */
-    fun searchForm(s: String): String {
-        if (s.isEmpty()) return ""
-
-        val decomposed = stripCombiningMarks(s.lowercase(Locale.ROOT))
-        val out = StringBuilder(decomposed.length)
-        var pendingSpace = false
-
-        for (ch in decomposed) {
-            if (ch.isWhitespace() || Character.isSpaceChar(ch)) {
-                if (out.isNotEmpty()) pendingSpace = true
-                continue
-            }
-            if (pendingSpace) {
-                out.append(' ')
-                pendingSpace = false
-            }
-            out.append(POLISH_LETTERS[ch] ?: ch)
-        }
-        return out.toString()
-    }
+    fun searchForm(s: String): String = searchFormWithMap(s).form
 
     /**
-     * Usuwa znaki łączące po rozkładzie NFD. Dzięki temu „é” też trafia do „e”,
-     * a „ł” (które nie rozkłada się na NFD) obsługuje mapa [POLISH_LETTERS].
+     * Ta sama forma co [searchForm], ale z mapą na tekst oryginalny.
+     *
+     * `sourceIndex[i]` to pozycja znaku w `text`, z którego powstał znak `form[i]`.
+     * Bez tego trafienie znalezione w formie bez diakrytyków nie dałoby się
+     * podświetlić w oryginale — a właśnie to robi karta spotkania.
      */
-    private fun stripCombiningMarks(value: String): String {
-        val decomposed = Normalizer.normalize(value, Normalizer.Form.NFD)
-        val out = StringBuilder(decomposed.length)
-        for (ch in decomposed) {
-            if (!isCombiningMark(ch)) out.append(ch)
+    fun searchFormWithMap(s: String): SearchFormWithMap {
+        if (s.isEmpty()) return SearchFormWithMap("", IntArray(0))
+
+        val out = StringBuilder(s.length)
+        val map = ArrayList<Int>(s.length)
+        // Spacje sklejamy w jedną; pamiętamy pierwszą z nich, żeby pojedyncza
+        // spacja w zapytaniu trafiała w oryginalny ciąg białych znaków.
+        var pendingSpaceIndex = -1
+
+        for (index in s.indices) {
+            val decomposed = Normalizer.normalize(s[index].lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            for (ch in decomposed) {
+                if (isCombiningMark(ch)) continue
+                if (ch.isWhitespace() || Character.isSpaceChar(ch)) {
+                    if (out.isNotEmpty() && pendingSpaceIndex < 0) pendingSpaceIndex = index
+                    continue
+                }
+                if (pendingSpaceIndex >= 0) {
+                    out.append(' ')
+                    map.add(pendingSpaceIndex)
+                    pendingSpaceIndex = -1
+                }
+                out.append(POLISH_LETTERS[ch] ?: ch)
+                map.add(index)
+            }
         }
-        return out.toString()
+        return SearchFormWithMap(out.toString(), map.toIntArray())
     }
 
     private fun isCombiningMark(ch: Char): Boolean {
@@ -67,6 +71,12 @@ object TextNormalizer {
             type == Character.ENCLOSING_MARK.toInt()
     }
 }
+
+/**
+ * Forma wyszukiwawcza tekstu razem z mapą znaków na oryginał.
+ * `sourceIndex` ma tyle samo pozycji co `form`.
+ */
+class SearchFormWithMap(val form: String, val sourceIndex: IntArray)
 
 /**
  * Najczęstsze polskie słowa funkcyjne w formie wyszukiwawczej (już bez

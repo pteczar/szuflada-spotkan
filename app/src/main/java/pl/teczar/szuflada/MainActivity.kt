@@ -49,7 +49,9 @@ sealed interface Screen {
     data class Meeting(
         val id: String,
         val promptTopic: Boolean = false,
-        val focusOrdinal: Int? = null
+        val focusOrdinal: Int? = null,
+        /** Fraza z filtra treści — karta podświetla trafienia i pokazuje licznik (A13). */
+        val highlightQuery: String? = null
     ) : Screen
     data object Settings : Screen
     data object FolderBrowser : Screen
@@ -271,8 +273,14 @@ private fun AppRoot(
             LibraryScreen(
                 vm = vm,
                 recording = recording,
-                onOpenMeeting = { onNavigate(Screen.Meeting(it)) },
-                onOpenHit = { meetingId, ordinal -> onNavigate(Screen.Meeting(meetingId, focusOrdinal = ordinal)) },
+                onOpenMeeting = { meetingId, query ->
+                    onNavigate(Screen.Meeting(meetingId, highlightQuery = query))
+                },
+                onOpenHit = { meetingId, ordinal, query ->
+                    onNavigate(
+                        Screen.Meeting(meetingId, focusOrdinal = ordinal, highlightQuery = query)
+                    )
+                },
                 onOpenSettings = { onNavigate(Screen.Settings) },
                 onStartRecording = onRequestMic,
                 onStopRecording = onRecordStop,
@@ -288,7 +296,8 @@ private fun AppRoot(
                 vm = vm,
                 onBack = { onNavigate(Screen.Library) },
                 promptTopic = s.promptTopic,
-                focusOrdinal = s.focusOrdinal
+                focusOrdinal = s.focusOrdinal,
+                highlightQuery = s.highlightQuery
             )
         }
         Screen.Settings -> {

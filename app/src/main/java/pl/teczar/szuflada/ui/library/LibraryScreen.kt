@@ -69,8 +69,8 @@ import pl.teczar.szuflada.ui.theme.SzufladaColors
 fun LibraryScreen(
     vm: LibraryViewModel,
     recording: RecordingUiState,
-    onOpenMeeting: (String) -> Unit,
-    onOpenHit: (String, Int) -> Unit,
+    onOpenMeeting: (String, String?) -> Unit,
+    onOpenHit: (String, Int, String?) -> Unit,
     onOpenSettings: () -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
@@ -78,6 +78,11 @@ fun LibraryScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var showDate by remember { mutableStateOf(false) }
+    // Filtr treści jedzie do karty razem ze spotkaniem: bez tego otwarcie z listy
+    // pokazywało transkrypt od góry, bez śladu szukanej frazy (A13).
+    val contentQuery = if (state.filters.mode == SearchMode.CONTENT) {
+        state.filters.query.takeIf { it.isNotBlank() }
+    } else null
 
     // F13: odświeżenie przy wejściu do szuflady.
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.syncNow() }
@@ -145,7 +150,7 @@ fun LibraryScreen(
                 items(state.rows, key = { it.meeting.id }) { row ->
                     MeetingRowItem(
                         row = row,
-                        onOpen = { onOpenMeeting(row.meeting.id) },
+                        onOpen = { onOpenMeeting(row.meeting.id, contentQuery) },
                         onLongClick = { vm.openActions(row.meeting.id, row.meeting.topic) }
                     )
                     val rowHits = state.hits.filter { it.meetingId == row.meeting.id }.take(2)
@@ -153,7 +158,7 @@ fun LibraryScreen(
                         QuoteCard(
                             time = hit.timeMs?.let { formatDuration(it) },
                             text = hit.text,
-                            onClick = { onOpenHit(hit.meetingId, hit.ordinal) },
+                            onClick = { onOpenHit(hit.meetingId, hit.ordinal, contentQuery) },
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
                     }
