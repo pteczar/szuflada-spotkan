@@ -375,6 +375,13 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
             savePositionNow()
             transient.value = transient.value.copy(playing = false, positionMs = player.positionMs())
         } else {
+            // Nagranie odsłuchane do końca: samo „play” nic nie robiło (pozycja stała na
+            // ostatniej sekundzie). Zaczynamy od początku.
+            val duration = effectiveDurationMs()
+            if (duration > 0 && player.positionMs() >= duration - 400) {
+                player.seekTo(0)
+                transient.value = transient.value.copy(positionMs = 0)
+            }
             player.play()
             transient.value = transient.value.copy(playing = true)
         }
@@ -466,10 +473,18 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
     fun tick() {
         val player = pl.teczar.szuflada.playback.PlaybackController
         if (player.currentMeetingId() == meetingId) {
+            val error = player.lastError
             transient.value = transient.value.copy(
                 playing = player.isPlaying(),
                 positionMs = player.positionMs(),
-                durationMs = player.durationMs()
+                durationMs = player.durationMs(),
+                // Błąd odtwarzania był wcześniej niewidoczny — nagranie „przeskakiwało”
+                // na koniec bez słowa wyjaśnienia.
+                message = transient.value.message
+                    ?: player.fallbackNotice
+                    ?: error?.let {
+                        "Nie udało się odtworzyć nagrania z urządzenia. Spróbuj odsłuchu z Dysku."
+                    }
             )
         }
     }

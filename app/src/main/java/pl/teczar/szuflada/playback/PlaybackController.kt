@@ -9,6 +9,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.rec.RecLog
 import java.io.File
 
 /**
@@ -20,6 +21,15 @@ object PlaybackController {
     private var exo: ExoPlayer? = null
     private var currentMeetingId: String? = null
     private var currentSource: Source = Source.None
+    private var appContext: Context? = null
+    private var lastTrack: Track? = null
+    private var lastStartMs: Long = 0
+    /** Komunikat po automatycznym przełączeniu na Dysk (uszkodzona kopia lokalna). */
+    var fallbackNotice: String? = null
+        private set
+    /** Ostatni błąd odtwarzania (np. uszkodzony plik lokalny). Czyszczony przy nowym ładowaniu. */
+    var lastError: String? = null
+        private set
 
     enum class Source { None, Local, Drive }
 
@@ -43,6 +53,30 @@ object PlaybackController {
             .setHandleAudioBecomingNoisy(true)
             .build()
         player.repeatMode = Player.REPEAT_MODE_OFF
+        // Błąd odtwarzacza nie może kończyć się cichym skokiem na koniec — zapisujemy go
+        // i pokazujemy w karcie („Nie udało się odtworzyć pliku z urządzenia”).
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                lastError = error.message ?: error.errorCodeName
+                RecLog.event(
+                    "player.error",
+                    "code=${error.errorCodeName} msg=${error.message} cause=${error.cause?.message}"
+                )
+                fallbackToDrive()
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                // Plik lokalny bez czytelnego indeksu kończy się od razu, bez błędu —
+                // dla użytkownika wygląda to jak „nie da się odtworzyć na urządzeniu”.
+                if (state == Player.STATE_ENDED &&
+                    currentSource == Source.Local &&
+                    (exo?.duration ?: 0L) <= 0L
+                ) {
+                    RecLog.event("player.ended_zero", "mid=$currentMeetingId")
+                    fallbackToDrive()
+                }
+            }
+        })
         exo = player
         return player
     }
@@ -51,6 +85,7 @@ object PlaybackController {
     fun currentSource(): Source = currentSource
 
     fun load(context: Context, track: Track, startMs: Long, playWhenReady: Boolean = false) {
+        lastError = null
         val player = player(context)
         val local = track.localPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0 }
         val uri: Uri
@@ -69,6 +104,9 @@ object PlaybackController {
             return
         }
         currentMeetingId = track.meetingId
+        appContext = context.applicationContext
+        lastTrack = track
+        lastStartMs = startMs
         val itemBuilder = MediaItem.Builder().setUri(uri)
         val mediaItem = itemBuilder.build()
         player.setMediaItem(mediaItem)
@@ -84,6 +122,16 @@ object PlaybackController {
         player.prepare()
         player.seekTo(startMs.coerceAtLeast(0))
         player.playWhenReady = playWhenReady
+    }
+
+    /** Uszkodzona/niepełna kopia lokalna: gramy z Dysku, zamiast pokazywać ciszę. */
+    private fun fallbackToDrive() {
+        val track = lastTrack ?: return
+        val context = appContext ?: return
+        if (currentSource != Source.Local || track.driveFileId == null) return
+        RecLog.event("player.fallback", "mid=${track.meetingId}")
+        fallbackNotice = "Kopia na urządzeniu jest nieczytelna — gramy z Dysku."
+        load(context, track.copy(localPath = null), lastStartMs, playWhenReady = exo?.playWhenReady ?: true)
     }
 
     fun pause() { exo?.pause() }
