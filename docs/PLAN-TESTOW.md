@@ -645,3 +645,15 @@ Dysk: `Notebook-1.pdf` w `2026-12-09`. Karta: zakładka **Notatka PDF** z plikie
 Pytanie „Temat z notatki PDF” (Propozycja: Notebook-1) → **Pomiń** zostawia `DlugieTest`.
 Wniosek z wcześniejszych prób: `adb shell` nie nada grantu URI, więc tę ścieżkę potwierdza tylko
 prawdziwe udostępnienie z innej aplikacji.
+
+### A15 — powiększona czcionka i wąskie okno (1.4.4 / 112)
+
+- Czcionka 1,3 (MOTO): zakładka „Podsumowanie” ucinała się do „Podsumow…”, a po zmianie na
+  przewijalny rząd z `titleMedium` — „Notatka PDF” wychodziła za krawędź („Notatka PD”).
+  Po zmianie na `titleSmall` wszystkie trzy mieszczą się: `Podsumowanie` 40–369 px,
+  `Transkrypt` 409–635 px, `Notatka PDF` 675–946 px przy szerokości 1080 px.
+- Wąskie okno `wm size 800x1400` + czcionka 1,3: nagłówek z odtwarzaczem wypychał zakładki
+  i treść poza ekran (nie było czym przewinąć). Teraz nagłówek ma `heightIn(max = 60% wysokości)`
+  i własne przewijanie; zakładki oraz „Streszczenie” są widoczne i osiągalne.
+- Ustawienia urządzenia przywrócone: `font_scale 1.0`, `wm size reset`.
+- Otwarte: TalkBack, nawigacja klawiaturą, przełączanie zakładek w trakcie odsłuchu.

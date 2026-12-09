@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -155,7 +157,12 @@ fun MeetingScreen(
             }
             return@Scaffold
         }
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            // Nagłówek z odtwarzaczem nie może wypchnąć zakładek poza ekran (wąskie okno obok
+            // Notes, powiększona czcionka). Dostaje najwyżej 60% wysokości i przewija się sam,
+            // a zakładki i treść zawsze zostają widoczne.
+            val headerMaxHeight = maxHeight * 0.6f
+            Column(Modifier.fillMaxSize()) {
             // Komunikat jako trwały baner, nie snackbar: snackbar bywa pomijany przez uiautomator
             // i w testach odbiorczych wygląda jak cisza.
             // Nazwa nadpisana przez drugie urządzenie: mówimy o tym wprost i dajemy cofnięcie.
@@ -246,7 +253,12 @@ fun MeetingScreen(
                     Text("OK", style = MaterialTheme.typography.labelLarge)
                 }
             }
-            Column(Modifier.padding(horizontal = 16.dp)) {
+            Column(
+                Modifier
+                    .heightIn(max = headerMaxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+            ) {
                 MetaText(vm.dayLabel() + " · " + vm.hoursLabel())
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -299,6 +311,7 @@ fun MeetingScreen(
                     onAddPdf = { vm.openPdfPicker() },
                     vm = vm
                 )
+            }
             }
         }
     }

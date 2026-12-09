@@ -2,6 +2,8 @@ package pl.teczar.szuflada.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -193,12 +195,20 @@ fun SzufladaTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    // Przy powiększonej czcionce trzy zakładki nie mieszczą się w rzędzie na telefonie
+    // („Podsumowanie” ucinało się do „Podsumow…”), więc rząd się przewija, a etykiety
+    // zachowują pełne brzmienie dla czytnika ekranu.
+    Row(
+        modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         tabs.forEachIndexed { index, title ->
             val selected = index == selectedIndex
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .heightIn(min = 48.dp)
                     .clickable { onSelect(index) }
                     .semantics { contentDescription = title; }
                     .padding(vertical = 12.dp),
@@ -206,11 +216,13 @@ fun SzufladaTabs(
             ) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.titleMedium,
+                    // titleSmall, a nie titleMedium: przy czcionce 1,3 trzy pełne etykiety mieszczą się
+                    // w rzędzie telefonu (wcześniej „Notatka PDF” wychodziła za krawędź).
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (selected) SzufladaColors.Ink else SzufladaColors.InkMuted,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
                 Spacer(Modifier.height(8.dp))
                 Box(
