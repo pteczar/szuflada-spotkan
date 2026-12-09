@@ -18,7 +18,9 @@ data class MeetingRow(
     val audioLocal: Boolean,
     val audioPinned: Boolean,
     val interrupted: Boolean,
-    val audioState: AudioState = AudioState.UNKNOWN
+    val audioState: AudioState = AudioState.UNKNOWN,
+    /** Nazwa przypiętej notatki PDF — potrzebna, gdy przy zamianie pytamy, co zostanie zastąpione. */
+    val pdfName: String? = null
 ) {
     val title: String get() = pl.teczar.szuflada.text.NameBuilder.displayTitle(meeting.topic, meeting.baseName)
 }
@@ -56,15 +58,17 @@ class MeetingRepository(
     private fun toRow(m: MeetingEntity, files: List<MeetingFileEntity>, playback: PlaybackEntity?): MeetingRow {
         val audio = files.firstOrNull { it.role == FileRole.AUDIO.name }
         val pinned = files.firstOrNull { it.role == FileRole.AUDIO.name && it.origin == "PIN" }
+        val pdf = files.firstOrNull { it.role == FileRole.PDF.name && !it.absent }
         return MeetingRow(
             meeting = m,
             resumeMs = playback?.positionMs ?: 0L,
             hasTxt = files.any { it.role == FileRole.TXT.name && !it.absent },
-            hasPdf = files.any { it.role == FileRole.PDF.name && !it.absent },
+            hasPdf = pdf != null,
             audioOnDisk = audio?.driveFileId != null,
             audioLocal = audio?.localPath != null || pinned != null,
             audioPinned = pinned != null,
             interrupted = m.interrupted,
+            pdfName = pdf?.displayName ?: pdf?.localPath?.let { java.io.File(it).name },
             audioState = when {
                 pinned != null -> AudioState.PINNED
                 audio?.absent == true -> AudioState.MISSING_ON_DRIVE

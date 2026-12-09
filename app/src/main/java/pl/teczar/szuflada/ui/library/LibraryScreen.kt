@@ -1,7 +1,6 @@
 package pl.teczar.szuflada.ui.library
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -36,7 +35,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -74,13 +72,23 @@ fun LibraryScreen(
     onOpenSettings: () -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
-    onOpenRecording: () -> Unit
+    onOpenRecording: () -> Unit,
+    flashMessage: String? = null,
+    onFlashShown: () -> Unit = {}
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var showDate by remember { mutableStateOf(false) }
 
     // F13: odświeżenie przy wejściu do szuflady.
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.syncNow() }
+
+    // Komunikat spoza biblioteki (np. po przypisaniu PDF-a) idzie tym samym banerem co usuwanie.
+    androidx.compose.runtime.LaunchedEffect(flashMessage) {
+        if (!flashMessage.isNullOrBlank()) {
+            vm.showMessage(flashMessage)
+            onFlashShown()
+        }
+    }
 
     Scaffold(
         containerColor = SzufladaColors.Surface,
@@ -161,66 +169,6 @@ fun LibraryScreen(
                 }
             }
         }
-    }
-
-    state.pendingImport?.let { pending ->
-        val nowMs = System.currentTimeMillis()
-        // Najbliższe w czasie spotkanie na górze: przy PDF-ie z dzisiejszej notatki
-        // to prawie zawsze właściwy wybór, a lista 5 pozycji nie wymaga zgadywania.
-        val candidates = state.rows
-            .sortedBy { kotlin.math.abs(it.meeting.startUtcMs - nowMs) }
-            .take(5)
-        AlertDialog(
-            onDismissRequest = { vm.dismissPendingPdf(pending) },
-            title = { Text("Przypisz notatkę PDF") },
-            text = {
-                Column {
-                    MetaText("Udostępniono plik ${pending.displayName}.")
-                    Spacer(Modifier.height(8.dp))
-                    if (candidates.isEmpty()) {
-                        MetaText("Brak spotkań w szufladzie. Nagraj spotkanie, potem udostępnij PDF ponownie.")
-                    } else {
-                        Text(
-                            "Do którego spotkania należy ta notatka?",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        candidates.forEach { row ->
-                            // Wiersz musi wyglądać jak przycisk: ramka, tło i strzałka.
-                            // Sam tekst na e-inku nie dawał żadnej wskazówki, że da się go dotknąć.
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = SzufladaColors.Highlight,
-                                border = BorderStroke(1.dp, SzufladaColors.BorderStrong),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { vm.assignPendingPdf(pending, row.meeting.id) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(row.title, style = MaterialTheme.typography.titleMedium)
-                                        MetaText(
-                                            formatDate(row.meeting.localStartDate) + " · " +
-                                                formatHour(row.meeting.startUtcMs, row.meeting.zoneId) + "–" +
-                                                formatHour(row.meeting.endUtcMs, row.meeting.zoneId) + " · " +
-                                                formatDuration(row.meeting.durationMs)
-                                        )
-                                    }
-                                    Text("Przypisz ›", style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { vm.dismissPendingPdf(pending) }) { Text("Nie przypisuj") }
-            }
-        )
     }
 
     val actionTarget by vm.actions.collectAsStateWithLifecycle()
@@ -490,30 +438,13 @@ private fun DateRangeDialog(
     )
 }
 
-internal fun formatDuration(ms: Long): String {
-    val total = (ms / 1000).coerceAtLeast(0)
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
-}
+internal fun formatDuration(ms: Long): String = pl.teczar.szuflada.text.DisplayFormats.duration(ms)
 
-internal fun formatClock(utcMs: Long, zoneId: String): String {
-    val zone = runCatching { java.time.ZoneId.of(zoneId) }.getOrDefault(java.time.ZoneId.systemDefault())
-    return java.time.Instant.ofEpochMilli(utcMs).atZone(zone)
-        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-}
+internal fun formatClock(utcMs: Long, zoneId: String): String =
+    pl.teczar.szuflada.text.DisplayFormats.clock(utcMs, zoneId)
 
 /** Godzina spotkania w jego strefie — do rozpoznania właściwego wiersza na liście PDF. */
-internal fun formatHour(utcMs: Long, zoneId: String): String = runCatching {
-    java.time.Instant.ofEpochMilli(utcMs)
-        .atZone(java.time.ZoneId.of(zoneId))
-        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-}.getOrDefault("")
+internal fun formatHour(utcMs: Long, zoneId: String): String =
+    pl.teczar.szuflada.text.DisplayFormats.clock(utcMs, zoneId)
 
-internal fun formatDate(iso: String): String {
-    return runCatching {
-        val d = java.time.LocalDate.parse(iso)
-        d.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.forLanguageTag("pl")))
-    }.getOrDefault(iso)
-}
+internal fun formatDate(iso: String): String = pl.teczar.szuflada.text.DisplayFormats.date(iso)

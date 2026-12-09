@@ -30,8 +30,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.runBlocking
+import pl.teczar.szuflada.data.PdfShareInbox
+import pl.teczar.szuflada.data.PdfShareProblem
 import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.data.SharedPdf
 import pl.teczar.szuflada.rec.RecordingRepository
 import pl.teczar.szuflada.ui.library.LibraryScreen
 import pl.teczar.szuflada.ui.library.LibraryViewModel
@@ -41,8 +43,10 @@ import pl.teczar.szuflada.ui.rec.RecordingScreen
 import pl.teczar.szuflada.ui.settings.FolderBrowserScreen
 import pl.teczar.szuflada.ui.settings.SettingsScreen
 import pl.teczar.szuflada.ui.settings.SettingsViewModel
+import pl.teczar.szuflada.ui.share.SharedPdfScreen
+import pl.teczar.szuflada.ui.share.SharedPdfViewModel
 import pl.teczar.szuflada.ui.theme.SzufladaTheme
-import java.io.File
+import java.util.UUID
 
 sealed interface Screen {
     data object Library : Screen
@@ -54,6 +58,9 @@ sealed interface Screen {
     data object Settings : Screen
     data object FolderBrowser : Screen
     data object Recording : Screen
+
+    /** Wybór spotkania dla PDF-a udostępnionego z innej aplikacji. */
+    data class AttachPdf(val shareId: String) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -61,6 +68,8 @@ class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf<Screen>(Screen.Library)
     /** Odmowa mikrofonu: pokazujemy powód i skrót do ustawień, zamiast milczeć. */
     private var micDenied by mutableStateOf(false)
+    /** Komunikat po przypisaniu PDF-a — biblioteka pokazuje go nad listą. */
+    private var libraryMessage by mutableStateOf<String?>(null)
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecording() else micDenied = true
@@ -82,7 +91,14 @@ class MainActivity : ComponentActivity() {
                 AppRoot(
                     activity = this,
                     screen = screen,
+                    libraryMessage = libraryMessage,
+                    onLibraryMessageShown = { libraryMessage = null },
                     onNavigate = { screen = it },
+                    onAttachPdfDone = { message ->
+                        consumeShareIntent()
+                        libraryMessage = message
+                        screen = Screen.Library
+                    },
                     onRequestMic = { requestMicAndStart() },
                     onRecordStart = { startRecording() },
                     onRecordStop = {
@@ -211,42 +227,67 @@ class MainActivity : ComponentActivity() {
             screen = Screen.Meeting(topicMeetingId, promptTopic = true)
             return
         }
-        val shared: Uri? = when (intent.action) {
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_VIEW) return
+        // PDF z BOOX Notes albo innej aplikacji: najpierw pytamy, do którego spotkania
+        // należy. Plik jest tylko zapamiętany — przypisanie i kopia w magazynie
+        // aplikacji dzieją się po wyborze i potwierdzeniu.
+        val uri = sharedUri(intent)
+        if (uri == null) {
+            PdfShareInbox.reject(PdfShareProblem.NO_FILE)
+        } else {
+            val name = queryDisplayName(uri).orEmpty()
+            val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+            PdfShareInbox.offer(
+                SharedPdf(
+                    uri = uri,
+                    displayName = name,
+                    mimeType = mime,
+                    declaredSizeBytes = querySize(uri)
+                )
+            )
+        }
+        // Unikalny klucz tworzy świeży ekran wyboru przy każdym udostępnieniu.
+        screen = Screen.AttachPdf(UUID.randomUUID().toString())
+    }
+
+    /**
+     * Po opuszczeniu ekranu wyboru ten sam intent nie może otworzyć go ponownie
+     * przy obrocie ani odtworzeniu aktywności — inaczej ten sam PDF dałoby się
+     * przypisać dwa razy. Intent zostaje nietknięty, dopóki wybór trwa, więc
+     * obrót ekranu nie gubi udostępnionego pliku.
+     */
+    fun consumeShareIntent() {
+        val current = intent ?: return
+        if (current.action == Intent.ACTION_SEND || current.action == Intent.ACTION_VIEW) {
+            current.action = null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun sharedUri(intent: Intent): Uri? {
+        val direct = when (intent.action) {
             Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM)
             Intent.ACTION_VIEW -> intent.data
             else -> null
         }
-        val uri: Uri = shared ?: return
-        if (intent.action == Intent.ACTION_SEND && intent.type?.contains("pdf") != true) return
-        Thread {
-            runCatching {
-                val name = queryDisplayName(uri) ?: "notatka.pdf"
-                val dir = File(filesDir, "import").apply { mkdirs() }
-                val target = File(dir, "pdf-${System.currentTimeMillis()}.pdf")
-                contentResolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { out -> input.copyTo(out) }
-                }
-                runBlocking {
-                    ServiceLocator.db.pendingImportDao().insert(
-                        pl.teczar.szuflada.data.PendingImportEntity(
-                            meetingId = null,
-                            localPath = target.absolutePath,
-                            displayName = name,
-                            mimeType = "application/pdf",
-                            createdAt = System.currentTimeMillis(),
-                            state = "WAITING",
-                            lastError = null
-                        )
-                    )
-                }
-            }
-        }.start()
+        // Część dostawców wkłada URI tylko do ClipData.
+        return direct ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
     }
 
     private fun queryDisplayName(uri: Uri): String? {
-        return contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
+        return runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+    }
+
+    private fun querySize(uri: Uri): Long? {
+        return runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+            }
+        }.getOrNull()
     }
 }
 
@@ -254,7 +295,10 @@ class MainActivity : ComponentActivity() {
 private fun AppRoot(
     activity: MainActivity,
     screen: Screen,
+    libraryMessage: String?,
+    onLibraryMessageShown: () -> Unit,
     onNavigate: (Screen) -> Unit,
+    onAttachPdfDone: (String) -> Unit,
     onRequestMic: () -> Unit,
     onRecordStart: () -> Unit,
     onRecordStop: () -> Unit
@@ -271,12 +315,28 @@ private fun AppRoot(
             LibraryScreen(
                 vm = vm,
                 recording = recording,
+                flashMessage = libraryMessage,
+                onFlashShown = onLibraryMessageShown,
                 onOpenMeeting = { onNavigate(Screen.Meeting(it)) },
                 onOpenHit = { meetingId, ordinal -> onNavigate(Screen.Meeting(meetingId, focusOrdinal = ordinal)) },
                 onOpenSettings = { onNavigate(Screen.Settings) },
                 onStartRecording = onRequestMic,
                 onStopRecording = onRecordStop,
                 onOpenRecording = { onNavigate(Screen.Recording) }
+            )
+        }
+        is Screen.AttachPdf -> {
+            val vm: SharedPdfViewModel = viewModel(
+                key = "shared-pdf-${s.shareId}",
+                factory = appFactory(activity) { SharedPdfViewModel(it) }
+            )
+            SharedPdfScreen(
+                vm = vm,
+                onCancel = {
+                    activity.consumeShareIntent()
+                    onNavigate(Screen.Library)
+                },
+                onDone = onAttachPdfDone
             )
         }
         is Screen.Meeting -> {
