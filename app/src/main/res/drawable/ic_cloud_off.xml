@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chmura przekreślona: nagranie zniknęło z Dysku. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF1C201D"
+        android:pathData="M3.3 2 2 3.3l3.3 3.3A6 6 0 0 0 6 20h12.7l2 2 1.3-1.3L3.3 2zM6 18a4 4 0 0 1-.3-7.98l.8.1.35-.75a5.5 5.5 0 0 1 3.1-2.8L16.7 18H6zm13-1.2L17.2 15h.15l.93.25A3 3 0 0 0 18.9 12a3 3 0 0 0-1.55-2.6l.2-.95A5.5 5.5 0 0 0 12.2 4a5.5 5.5 0 0 0-3.1.95l-1.5-1.5A7.5 7.5 0 0 1 19.35 10.04 5 5 0 0 1 19 19.8z" />
+</vector>

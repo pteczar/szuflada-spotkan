@@ -50,6 +50,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -313,7 +315,8 @@ fun MeetingScreen(
                     vm::unpinAudio,
                     vm::savePositionNow,
                     vm::retryUpload,
-                    onDeleteEntry = { vm.deleteEntry { onBack() } }
+                    onDeleteEntry = { vm.deleteEntry { onBack() } },
+                    onRestoreToDrive = vm::restoreAudioToDrive
                 )
                 Spacer(Modifier.height(12.dp))
             }
@@ -461,7 +464,8 @@ private fun PlayerCard(
     onUnpin: () -> Unit,
     onSave: () -> Unit,
     onRetry: () -> Unit,
-    onDeleteEntry: () -> Unit
+    onDeleteEntry: () -> Unit,
+    onRestoreToDrive: () -> Unit
 ) {
     val duration = maxOf(state.durationMs, state.meeting?.durationMs ?: 0L)
     var sliderValue by remember(state.positionMs, duration) { mutableLongStateOf(state.positionMs) }
@@ -475,17 +479,40 @@ private fun PlayerCard(
 
     var askDelete by remember { mutableStateOf(false) }
     if (askDelete) {
+        // Trwałe usunięcie wpisu: to samo zabezpieczenie co przy usuwaniu folderu —
+        // wpisane słowo „delete”. Checkbox „pliki z Dysku” nie ma tu sensu, bo pliku już nie ma.
+        var deleteWord by remember { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { askDelete = false },
-            title = { Text("Usunąć wpis?") },
-            text = { MetaText("Nagrania nie ma już na Dysku. Zniknie też transkrypt i notatka z tego urządzenia.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    askDelete = false
-                    onDeleteEntry()
-                }) { Text("Usuń wpis") }
+            onDismissRequest = { askDelete = false; deleteWord = "" },
+            title = { Text("Usunąć wpis na stałe?") },
+            text = {
+                Column {
+                    MetaText(
+                        "Nagrania nie ma już na Dysku. Z tego urządzenia zniknie wpis, transkrypt " +
+                            "i notatka. Tej operacji nie da się cofnąć z aplikacji."
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = deleteWord,
+                        onValueChange = { deleteWord = it },
+                        label = { Text("Wpisz delete, aby potwierdzić") },
+                        singleLine = true
+                    )
+                }
             },
-            dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Anuluj") } }
+            confirmButton = {
+                TextButton(
+                    enabled = deleteWord.trim().lowercase() == "delete",
+                    onClick = {
+                        askDelete = false
+                        deleteWord = ""
+                        onDeleteEntry()
+                    }
+                ) { Text("Usuń wpis", color = SzufladaColors.Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { askDelete = false; deleteWord = "" }) { Text("Anuluj") }
+            }
         )
     }
 
@@ -516,9 +543,6 @@ private fun PlayerCard(
             TimeText(formatDuration(duration))
             Spacer(Modifier.width(12.dp))
             MetaText(sourceLabel, Modifier.weight(1f))
-        }
-        if (audio?.absent == true) {
-            TextButton(onClick = { askDelete = true }) { Text("Usuń wpis") }
         }
         // Domyślne kolory suwaka na e-inku dawały tor prawie identyczny z tłem karty —
         // widać było tylko kropkę i pionową kreskę. Tor musi mieć własny kontrast.
@@ -564,6 +588,90 @@ private fun PlayerCard(
                     // Ikona pobierania odróżnia akcję plikową od skoków −15/+15 s obok.
                     icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_download)
                 )
+            }
+        }
+        // Stan „nagranie tylko na urządzeniu” jako osobny baner w karcie (projekt z Gemini):
+        // komunikat + pełnowymiarowa akcja naprawcza, a destrukcyjne „Usuń wpis” pod banerem,
+        // wyśrodkowane i w kolorze ostrzeżenia. Bez linii podziału — baner sam oddziela sekcje.
+        if (audio?.absent == true) {
+            Spacer(Modifier.height(16.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(SzufladaColors.Surface, RoundedCornerShape(12.dp))
+                    .border(1.dp, SzufladaColors.BorderSoft, RoundedCornerShape(12.dp))
+                    .padding(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(
+                            pl.teczar.szuflada.R.drawable.ic_cloud_off
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = SzufladaColors.Danger
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            "Nagranie tylko na urządzeniu",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                            ),
+                            color = SzufladaColors.Ink
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "Zniknęło z Dysku. Możesz wysłać kopię ponownie.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SzufladaColors.InkMuted
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = onRestoreToDrive,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SzufladaColors.Ok,
+                        contentColor = SzufladaColors.OnInk
+                    )
+                ) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(
+                            pl.teczar.szuflada.R.drawable.ic_cloud
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Przywróć na Dysk")
+                }
+                // Destrukcyjna akcja zostaje W banerze, ale jako mniejszy przycisk z obwódką
+                // przy prawej krawędzi: na e-inku sam czerwony tekst był zbyt słaby i za mały
+                // jako cel dotykowy, a ikona kosza nie opiera znaczenia na kolorze.
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    OutlinedButton(
+                        onClick = { askDelete = true },
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, SzufladaColors.Danger),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = SzufladaColors.Danger)
+                    ) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(
+                                pl.teczar.szuflada.R.drawable.ic_delete
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = SzufladaColors.Danger
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Usuń wpis")
+                    }
+                }
             }
         }
         if (state.meeting != null && state.positionMs > 0 && !state.playing) {

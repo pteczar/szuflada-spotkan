@@ -90,6 +90,7 @@ fun LibraryScreen(
     onOpenMeeting: (String, String?) -> Unit,
     onOpenHit: (String, Int, String?) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenTrash: () -> Unit = {},
     onAssignTxt: () -> Unit = {},
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
@@ -152,6 +153,12 @@ fun LibraryScreen(
                         Icon(
                             Icons.Filled.DriveFileMove,
                             contentDescription = "Przypisz transkrypt TXT z Dysku"
+                        )
+                    }
+                    IconButton(onClick = onOpenTrash) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_delete),
+                            contentDescription = "Usunięte z urządzenia — pliki na Dysku"
                         )
                     }
                     IconButton(onClick = onOpenSettings) {

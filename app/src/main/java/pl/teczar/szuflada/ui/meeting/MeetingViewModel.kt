@@ -488,6 +488,16 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
         }
     }
 
+    /** Nagranie jest na urządzeniu, ale zniknęło z Dysku — wysyłamy je ponownie. */
+    fun restoreAudioToDrive() {
+        viewModelScope.launch {
+            val message = runCatching {
+                ServiceLocator.drive.reuploadMissingAudio(meetingId)
+            }.getOrElse { it.message ?: "Nie udało się wysłać nagrania na Dysk." }
+            transient.value = transient.value.copy(message = message)
+        }
+    }
+
     /** F05: ponowienie wysyłki bez tworzenia drugiego pliku (to samo ID). */
     fun retryUpload() {
         viewModelScope.launch {

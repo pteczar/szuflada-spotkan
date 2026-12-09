@@ -67,6 +67,8 @@ sealed interface Screen {
     /** Przeglądarka folderów Dysku; `forNotes` wybiera folder eksportu notatek, nie bibliotekę. */
     data class FolderBrowser(val forNotes: Boolean = false) : Screen
     data object Recording : Screen
+    /** Spotkania usunięte z urządzenia, których pliki są na Dysku. */
+    data object Trash : Screen
 
     /** Wybór spotkania dla PDF-a udostępnionego z innej aplikacji. */
     data class AttachPdf(val shareId: String) : Screen
@@ -429,6 +431,7 @@ private fun AppRoot(
                     )
                 },
                 onOpenSettings = { onNavigate(Screen.Settings) },
+                onOpenTrash = { onNavigate(Screen.Trash) },
                 onAssignTxt = onOpenAssignTxt,
                 onStartRecording = onRequestMic,
                 onStopRecording = onRecordStop,
@@ -487,6 +490,10 @@ private fun AppRoot(
                 onPickNotesFolder = { onNavigate(Screen.FolderBrowser(forNotes = true)) }
             )
         }
+        Screen.Trash -> pl.teczar.szuflada.ui.library.TrashScreen(
+            onBack = { onNavigate(Screen.Library) },
+            onRestored = { onNavigate(Screen.Library) }
+        )
         is Screen.FolderBrowser -> FolderBrowserScreen(
             forNotes = s.forNotes,
             onBack = { onNavigate(Screen.Settings) },

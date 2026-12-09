@@ -340,6 +340,36 @@ class DriveRepository(
     }
 
     /** Usuwa folder z Dysku, jeśli jest pusty i nie wskazuje na niego żadne spotkanie. */
+    /**
+     * Ponowne wgranie nagrania, które zniknęło z Dysku, ale kopia jest na urządzeniu.
+     *
+     * Właściciel: „jak jest nagranie w urządzeniu a jest usunięte z dysku, to powinna być opcja
+     * przywrócenia go na dysk”. Wpis wraca do stanu lokalnego, a kolejka wysyła ten sam plik
+     * pod to samo `mid` — bez tworzenia drugiego nagrania.
+     */
+    suspend fun reuploadMissingAudio(meetingId: String): String = withContext(Dispatchers.IO) {
+        val row = db.fileDao().one(meetingId, FileRole.AUDIO.name)
+            ?: return@withContext "Brak wpisu nagrania przy tym spotkaniu."
+        val candidates = listOfNotNull(
+            row.localPath,
+            File(filesDir(), "$meetingId.m4a").absolutePath,
+            row.driveFileId?.let { File(File(filesDir(), "pins"), "$it.m4a").absolutePath }
+        )
+        val path = candidates.firstOrNull { File(it).exists() }
+            ?: return@withContext "Nie ma lokalnej kopii nagrania — nie ma czego wysłać na Dysk."
+        db.fileDao().upsert(
+            row.copy(
+                localPath = path,
+                origin = "LOCAL",
+                absent = false
+            )
+        )
+        queue.enqueueAudioUpload(meetingId, path)
+        DriveSyncScheduler.syncNow(appContext)
+        RecLog.event("reupload.begin", "mid=$meetingId path=${File(path).name}")
+        "Wysyłam nagranie na Dysk — plik wróci pod to samo spotkanie."
+    }
+
     /** Usunięcie dowolnego folderu z przeglądarki (walidacja: słowo `delete` + checkbox w UI). */
 suspend fun trashFolderOnRequest(entry: FolderEntry, typedWord: String): TrashResult =
     withContext(Dispatchers.IO) { folderBrowser.trashOnRequest(entry.id, entry.name, typedWord) }
@@ -541,6 +571,107 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
     }
 
     private fun filesDir(): File = File(appContext.filesDir, "spots")
+
+    /**
+     * Spotkania usunięte z tego urządzenia, których pliki **nadal są na Dysku**
+     * (`tombstone.scope = LOCAL`).
+     *
+     * Decyzja właściciela: „usunąłeś wszędzie, to go nie ma” — wpisy `REMOTE`
+     * i takie, których plików już nie ma na Dysku, nie trafiają na listę.
+     */
+    suspend fun deletedOnDevice(): List<DeletedOnDevice> = withContext(Dispatchers.IO) {
+        if (!isConfigured || !hasToken) return@withContext emptyList()
+        val rootId = settings.rootFolderId ?: return@withContext emptyList()
+        val tombstones = db.tombstoneDao().all().filter { it.scope == "LOCAL" }
+        if (tombstones.isEmpty()) return@withContext emptyList()
+        val byDay = tombstones.groupBy { t ->
+            t.baseName?.substringBefore('_')?.takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}""")) }
+        }
+        val result = mutableListOf<DeletedOnDevice>()
+        for ((day, entries) in byDay) {
+            val files = try {
+                val folderId = if (day == null) null else {
+                    client.listAll(
+                        DriveQuery.build(
+                            DriveQuery.inParents(rootId),
+                            DriveQuery.notTrashed(),
+                            DriveQuery.folderOnly(),
+                            DriveQuery.nameEquals(day)
+                        ),
+                        pageSize = 5,
+                        maxPages = 1
+                    ).files.firstOrNull()?.id
+                }
+                if (folderId == null) emptyList() else client.listAll(
+                    DriveQuery.build(DriveQuery.inParents(folderId), DriveQuery.notTrashed()),
+                    pageSize = 200,
+                    maxPages = 1
+                ).files
+            } catch (e: DriveException) {
+                emptyList()
+            }
+            for (entry in entries) {
+                val mid8 = entry.mid.take(8)
+                val match = files.firstOrNull { f ->
+                    f.appProperties?.get("mid") == entry.mid ||
+                        (entry.baseName != null && f.name.substringBeforeLast('.').trim() == entry.baseName) ||
+                        (entry.driveFileId != null && f.id == entry.driveFileId)
+                }
+                // Tombstone zapisany przy usuwaniu mógł nie mieć nazwy (spotkanie jeszcze się
+                // wgrywało) — wtedy nazwę i rozmiar bierzemy z samego pliku na Dysku.
+                if (match == null && entry.driveFileId == null) continue
+                val audio = files.firstOrNull { f ->
+                    (f.appProperties?.get("mid") == entry.mid ||
+                        (entry.baseName != null && f.name.startsWith(entry.baseName))) &&
+                        f.name.endsWith(".m4a")
+                } ?: match?.takeIf { it.name.endsWith(".m4a") }
+                // Nazwa z Dysku jest świeższa niż wpis w tombstone: przy zmianie tematu plik
+                // został przemianowany już po usunięciu spotkania, więc stary `baseName`
+                // nie zawierał tematu („Bez tematu” w liście usuniętych).
+                val resolvedName = audio?.name?.let { it.substringBeforeLast('.') }
+                    ?: match?.name?.let { it.substringBeforeLast('.') }
+                    ?: entry.baseName
+                val exists = match != null || audio != null
+                if (!exists) continue // plików nie ma już na Dysku — nie pokazujemy
+                RecLog.event(
+                    "trash.list",
+                    "mid=$mid8 base=${entry.baseName} resolved=$resolvedName audio=${audio?.name}"
+                )
+                result += DeletedOnDevice(
+                    mid = entry.mid,
+                    title = pl.teczar.szuflada.text.NameBuilder.displayTitle(
+                        resolvedName?.let { pl.teczar.szuflada.text.NameBuilder.topicFromBase(it) },
+                        resolvedName
+                    ),
+                    baseName = resolvedName,
+                    day = day,
+                    sizeBytes = audio?.sizeBytes ?: match?.sizeBytes,
+                    deletedAtMs = entry.deletedAt
+                )
+            }
+        }
+        result.sortedByDescending { it.deletedAtMs }
+    }
+
+    /** Przywraca spotkanie usunięte z urządzenia: kasuje tombstone i importuje pliki z Dysku. */
+    suspend fun restoreDeletedOnDevice(mid: String): String = withContext(Dispatchers.IO) {
+        val tomb = db.tombstoneDao().byMid(mid)
+            ?: return@withContext "Nie znaleziono wpisu usunięcia."
+        db.tombstoneDao().delete(mid)
+        tomb.baseName?.let { base ->
+            db.tombstoneDao().all()
+                .filter { it.baseName == base }
+                .forEach { db.tombstoneDao().delete(it.mid) }
+        }
+        RecLog.event("restore.begin", "mid=$mid base=${tomb.baseName}")
+        val report = importFromDrive()
+        RecLog.event("restore.done", "mid=$mid imported=${report.imported} skipped=${report.skipped}")
+        when {
+            report.imported > 0 -> "Spotkanie wróciło do szuflady."
+            report.skipped > 0 -> "Spotkanie jest już w szufladzie."
+            else -> report.message ?: "Nie udało się przywrócić spotkania."
+        }
+    }
 
     suspend fun importFromDrive(maxDays: Int = 60): ImportReport = withContext(Dispatchers.IO) {
         if (!isConfigured || !hasToken) {
@@ -1530,3 +1661,13 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
         const val MAX_MEETINGS_PER_REFRESH = 60
     }
 }
+
+/** Wpis „usunięte z urządzenia, ale jest na Dysku”. */
+data class DeletedOnDevice(
+    val mid: String,
+    val title: String,
+    val baseName: String?,
+    val day: String?,
+    val sizeBytes: Long?,
+    val deletedAtMs: Long
+)
