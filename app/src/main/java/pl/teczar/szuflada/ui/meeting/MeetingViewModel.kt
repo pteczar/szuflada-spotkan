@@ -32,6 +32,8 @@ data class MeetingUiState(
     /** A12: akapit streszczenia; pusty, gdy nie ma transkryptu albo nie ma z czego go złożyć. */
     val summary: String = "",
     val playing: Boolean = false,
+    /** Pierwsze dane z Dysku jeszcze lecą — karta pokazuje „Ładuję z Dysku…”. */
+    val buffering: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val source: String = "",
@@ -73,6 +75,8 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
 
     private data class Transient(
         val playing: Boolean = false,
+        /** Pierwsze sekundy z Dysku: pokazujemy „Ładuję…”, zamiast zamrożonego 00:00. */
+        val buffering: Boolean = false,
         val positionMs: Long = 0,
         val durationMs: Long = 0,
         val source: String = "",
@@ -97,6 +101,7 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
             quotes = quotesOf(detail),
             summary = summaryOf(detail),
             playing = t.playing,
+            buffering = t.buffering,
             positionMs = t.positionMs,
             durationMs = t.durationMs,
             source = t.source,
@@ -535,6 +540,7 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
             if (error != null && explained != null) player.clearError()
             transient.value = transient.value.copy(
                 playing = player.isPlaying(),
+                buffering = player.isBuffering(),
                 positionMs = player.positionMs(),
                 durationMs = player.durationMs(),
                 message = transient.value.message ?: explained

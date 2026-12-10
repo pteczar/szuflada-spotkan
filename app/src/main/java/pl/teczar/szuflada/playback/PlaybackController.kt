@@ -154,6 +154,12 @@ object PlaybackController {
     }
     fun seekTo(ms: Long) { exo?.seekTo(ms.coerceAtLeast(0)) }
     fun isPlaying(): Boolean = exo?.isPlaying == true
+
+    /** Czy odtwarzacz czeka na dane (np. pierwszy fragment z Dysku). */
+    fun isBuffering(): Boolean {
+        val p = exo ?: return false
+        return p.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+    }
     fun positionMs(): Long = exo?.currentPosition ?: 0L
     fun durationMs(): Long = exo?.duration?.takeIf { it > 0 } ?: 0L
     fun release() {

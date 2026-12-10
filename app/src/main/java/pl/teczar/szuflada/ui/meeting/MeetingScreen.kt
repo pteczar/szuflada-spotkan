@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -554,7 +555,19 @@ private fun PlayerCard(
             Text(" / ", color = SzufladaColors.InkMuted)
             TimeText(formatDuration(duration))
             Spacer(Modifier.width(12.dp))
-            MetaText(sourceLabel, Modifier.weight(1f))
+            if (state.buffering) {
+                // Pierwszy fragment z Dysku leci z sieci — zamiast zamrożonego 00:00
+                // pokazujemy, że aplikacja pracuje (wersja „cierpliwa”).
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = SzufladaColors.InkMuted
+                )
+                Spacer(Modifier.width(6.dp))
+                MetaText("Ładuję z Dysku…", Modifier.weight(1f))
+            } else {
+                MetaText(sourceLabel, Modifier.weight(1f))
+            }
         }
         // Domyślne kolory suwaka na e-inku dawały tor prawie identyczny z tłem karty —
         // widać było tylko kropkę i pionową kreskę. Tor musi mieć własny kontrast.
