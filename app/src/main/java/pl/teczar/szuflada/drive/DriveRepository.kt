@@ -710,6 +710,10 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
             // Tylko dni wylistowane bez błędu mogą być podstawą do ukrywania wpisów —
             // inaczej chwilowy błąd sieci wyglądałby jak „pliku nie ma na Dysku”.
             val scannedDayIds = mutableSetOf<String>()
+            // Nazwa dnia jest trwalsza niż identyfikator folderu: po ponownym wskazaniu
+            // biblioteki stare wpisy mają nieaktualne `dayFolderId` i nigdy nie trafiały
+            // do sprzątania (zostawały jako „Nagranie usunięte z Dysku”).
+            val scannedDayNames = mutableSetOf<String>()
             val localMeetings = db.meetingDao().all()
             val knownBaseNames = localMeetings.mapNotNull { it.baseName }.toMutableSet()
             val byBaseName = localMeetings.mapNotNull { m -> m.baseName?.let { it to m } }.toMap().toMutableMap()
@@ -718,6 +722,12 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
             val zoneId = ZoneId.systemDefault().id
             for (day in folders) {
                 val listing = scanner.listFolder(day.id)
+                // Dzień policzony jako sprawdzony tylko wtedy, gdy listowanie się udało
+                // (także puste — wtedy wszystkie pliki z niego zniknęły).
+                if (listing.message == null) {
+                    scannedDayIds += day.id
+                    scannedDayNames += day.name
+                }
                 if (listing.files.isEmpty()) {
                     if (listing.message != null) failed++
                     continue
@@ -823,7 +833,9 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
             val cutoff = sweepNow - maxDays * 24L * 3600_000L
             var missingNow = 0
             runCatching {
-                db.meetingDao().all()
+                val allRows = db.meetingDao().all()
+                RecLog.event("sweep.start", "rows=${allRows.size} scannedDays=${scannedDayNames.size} seen=${seenAudioIds.size}")
+                allRows
                     .filter { it.startUtcMs >= cutoff }
                     .forEach { m ->
                         val audio = db.fileDao().one(m.id, FileRole.AUDIO.name) ?: return@forEach
@@ -834,8 +846,17 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
                         // Dysku wrócił razem z tytułem i pozycją odsłuchu. Sprawdzamy to PRZED
                         // wyjściem „brak zmiany w pliku”, bo wpis bywa już oznaczony jako absent.
                         val localCopy = audio.localPath?.let { java.io.File(it) }?.takeIf { it.isFile }
-                        val dayChecked = m.dayFolderId != null && m.dayFolderId in scannedDayIds
+                        val dayChecked = (m.dayFolderId != null && m.dayFolderId in scannedDayIds) ||
+                            m.localStartDate in scannedDayNames
                         val hide = missing && localCopy == null && dayChecked
+                        if (missing && !hide) {
+                            // Diagnostyka: dlaczego wpis został, mimo że pliku nie ma na Dysku.
+                            RecLog.event(
+                                "sweep.keep",
+                                "mid=${m.id} day=${m.dayFolderId} checked=$dayChecked " +
+                                    "local=${audio.localPath} exists=${localCopy != null} hidden=${m.hiddenAt}"
+                            )
+                        }
                         if (hide && m.hiddenAt == null) {
                             db.meetingDao().update(m.copy(hiddenAt = sweepNow))
                             hiddenNow++

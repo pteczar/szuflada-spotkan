@@ -182,6 +182,17 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
     }
 
+    /** Polska odmiana: 1 wpis, 2–4 wpisy, 5+ wpisów. */
+    private fun plural(n: Int, one: String, few: String, many: String): String {
+        val rest = n % 100
+        val last = n % 10
+        return when {
+            n == 1 -> one
+            last in 2..4 && rest !in 12..14 -> few
+            else -> many
+        }
+    }
+
     private val _syncing = MutableStateFlow(false)
     /** Trwa odświeżanie biblioteki — pasek postępu przy ikonie i wskazówka pull-to-refresh. */
     val syncing: StateFlow<Boolean> = _syncing
@@ -204,7 +215,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     // Ukryte/odkryte wpisy to realna zmiana — „Biblioteka jest aktualna”
                     // przy znikających spotkaniach było mylące.
                     report.hidden > 0 && report.imported == 0 ->
-                        "Zaktualizowano: ${report.hidden} wpisów bez kopii na Dysku."
+                        "Zaktualizowano: ${report.hidden} ${plural(report.hidden, "wpis", "wpisy", "wpisów")} bez kopii na Dysku."
                     report.imported > 0 -> "Odświeżono: ${report.imported} nowych spotkań."
                     report.skipped > 0 && report.message == null -> "Biblioteka jest aktualna."
                     else -> report.message ?: "Biblioteka jest aktualna."
