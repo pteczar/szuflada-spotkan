@@ -422,6 +422,13 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
             pl.teczar.szuflada.rec.RecLog.event("player.play.reload", "mid=$meetingId")
             maybeLoadPlayer(state.value.detail)
         }
+        if (player.isIdle()) {
+            // Odtwarzacz nie ma wczytanego utworu (np. po zwolnieniu kopii lokalnej) —
+            // bez tego „play” było martwym kliknięciem, a wyglądało jak brak dźwięku z Dysku.
+            pl.teczar.szuflada.rec.RecLog.event("player.play.idle", "mid=$meetingId")
+            player.forgetTrack()
+            maybeLoadPlayer(state.value.detail)
+        }
         if (player.isPlaying()) {
             player.pause()
             savePositionNow()
@@ -524,6 +531,14 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
 
     fun tick() {
         val player = pl.teczar.szuflada.playback.PlaybackController
+        // Sami zwalniamy plik lokalny po wysyłce, więc odtwarzacz bywa zostawiony na
+        // nieistniejącej ścieżce (stan IDLE). Wtedy cicho przeładowujemy z Dysku.
+        val currentAudio = state.value.detail?.file(FileRole.AUDIO)
+        val localGone = currentAudio?.localPath?.let { !java.io.File(it).isFile } ?: (currentAudio?.driveFileId != null)
+        if (player.currentMeetingId() == meetingId && player.isIdle() && player.sourceIsLocal() && localGone) {
+            pl.teczar.szuflada.rec.RecLog.event("player.reload.drive", "mid=$meetingId")
+            player.forgetTrack()
+        }
         if (player.currentMeetingId() == meetingId) {
             val error = player.lastError
             val audio = state.value.detail?.file(FileRole.AUDIO)

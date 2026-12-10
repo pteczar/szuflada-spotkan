@@ -155,6 +155,22 @@ object PlaybackController {
     fun seekTo(ms: Long) { exo?.seekTo(ms.coerceAtLeast(0)) }
     fun isPlaying(): Boolean = exo?.isPlaying == true
 
+    /** Utwór nie jest wczytany (stan IDLE) — „play” nie ma czego uruchomić. */
+    fun isIdle(): Boolean = exo == null || exo?.playbackState == androidx.media3.common.Player.STATE_IDLE
+
+    fun sourceIsLocal(): Boolean = currentSource == Source.Local
+
+    /**
+     * Zwalnia utwór, żeby karta mogła wczytać go od nowa z aktualnego źródła.
+     * Używane, gdy plik lokalny zniknął po wysyłce, a odtwarzacz został na martwej ścieżce.
+     */
+    fun forgetTrack() {
+        lastTrack = null
+        currentMeetingId = null
+        currentSource = Source.None
+        exo?.stop()
+    }
+
     /** Czy odtwarzacz czeka na dane (np. pierwszy fragment z Dysku). */
     fun isBuffering(): Boolean {
         val p = exo ?: return false
