@@ -707,6 +707,9 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
             val tombstonedBases = tombstones.mapNotNull { it.baseName }.toSet()
             val tombstonedFiles = tombstones.mapNotNull { it.driveFileId }.toSet()
             val seenAudioIds = mutableSetOf<String>()
+            // Tylko dni wylistowane bez błędu mogą być podstawą do ukrywania wpisów —
+            // inaczej chwilowy błąd sieci wyglądałby jak „pliku nie ma na Dysku”.
+            val scannedDayIds = mutableSetOf<String>()
             val localMeetings = db.meetingDao().all()
             val knownBaseNames = localMeetings.mapNotNull { it.baseName }.toMutableSet()
             val byBaseName = localMeetings.mapNotNull { m -> m.baseName?.let { it to m } }.toMap().toMutableMap()
@@ -816,6 +819,7 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
             // Plik zniknął z Dysku (usunięty tu albo na innym urządzeniu) — oznacz wpis.
             // Tylko w zakresie skanowanych dni; brak potwierdzenia nie kasuje danych.
             val sweepNow = System.currentTimeMillis()
+            var hiddenNow = 0
             val cutoff = sweepNow - maxDays * 24L * 3600_000L
             var missingNow = 0
             runCatching {
@@ -825,17 +829,34 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
                         val audio = db.fileDao().one(m.id, FileRole.AUDIO.name) ?: return@forEach
                         val remote = audio.driveFileId ?: return@forEach
                         val missing = remote !in seenAudioIds
-                        if (missing == audio.absent) return@forEach
-                        db.fileDao().upsert(
-                            audio.copy(absent = missing, verifiedAt = if (missing) null else audio.verifiedAt)
-                        )
+                        // Ukrywamy tylko wpisy bez ŻADNEJ kopii: nie ma pliku na Dysku i nie ma
+                        // kopii lokalnej. Rekordu nie kasujemy, żeby plik przywrócony z kosza
+                        // Dysku wrócił razem z tytułem i pozycją odsłuchu. Sprawdzamy to PRZED
+                        // wyjściem „brak zmiany w pliku”, bo wpis bywa już oznaczony jako absent.
+                        val localCopy = audio.localPath?.let { java.io.File(it) }?.takeIf { it.isFile }
+                        val dayChecked = m.dayFolderId != null && m.dayFolderId in scannedDayIds
+                        val hide = missing && localCopy == null && dayChecked
+                        if (hide && m.hiddenAt == null) {
+                            db.meetingDao().update(m.copy(hiddenAt = sweepNow))
+                            hiddenNow++
+                            RecLog.event("import.hide", "mid=${m.id} file=$remote")
+                        } else if (!missing && m.hiddenAt != null) {
+                            db.meetingDao().update(m.copy(hiddenAt = null))
+                            hiddenNow++
+                            RecLog.event("import.unhide", "mid=${m.id} file=$remote")
+                        }
+                        if (missing != audio.absent) {
+                            db.fileDao().upsert(
+                                audio.copy(absent = missing, verifiedAt = if (missing) null else audio.verifiedAt)
+                            )
+                        }
                         if (missing) {
                             missingNow++
                             RecLog.event("import.missingAudio", "mid=${m.id} file=$remote")
                         }
                     }
             }
-            ImportReport(days, imported, skipped, failed, missing = missingNow)
+            ImportReport(days, imported, skipped, failed, missing = missingNow, hidden = hiddenNow)
         } catch (e: DriveException) {
             ImportReport(days, imported, skipped, failed, e.message)
         } catch (t: Throwable) {
@@ -895,7 +916,9 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
         val skipped: Int = 0,
         val failed: Int = 0,
         val message: String? = null,
-        val missing: Int = 0
+        val missing: Int = 0,
+        /** Ile wpisów ukryto lub odkryto w tym skanie (brak kopii / plik wrócił). */
+        val hidden: Int = 0
     )
 
     /** Automatyczne dołączenie TXT o pełnej nazwie bazowej nagrania (F08). */

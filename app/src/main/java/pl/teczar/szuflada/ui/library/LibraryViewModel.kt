@@ -201,6 +201,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             val message = try {
                 val report = ServiceLocator.drive.importFromDrive()
                 when {
+                    // Ukryte/odkryte wpisy to realna zmiana — „Biblioteka jest aktualna”
+                    // przy znikających spotkaniach było mylące.
+                    report.hidden > 0 && report.imported == 0 ->
+                        "Zaktualizowano: ${report.hidden} wpisów bez kopii na Dysku."
                     report.imported > 0 -> "Odświeżono: ${report.imported} nowych spotkań."
                     report.skipped > 0 && report.message == null -> "Biblioteka jest aktualna."
                     else -> report.message ?: "Biblioteka jest aktualna."

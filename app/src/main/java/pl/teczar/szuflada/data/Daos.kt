@@ -25,7 +25,7 @@ interface LibraryDao {
 
 @Dao
 interface MeetingDao {
-    @Query("SELECT * FROM meeting ORDER BY startUtcMs DESC")
+    @Query("SELECT * FROM meeting WHERE hiddenAt IS NULL ORDER BY startUtcMs DESC")
     fun observeAll(): Flow<List<MeetingEntity>>
 
     @Query("SELECT * FROM meeting WHERE id = :id")

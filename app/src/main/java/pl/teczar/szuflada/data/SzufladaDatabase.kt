@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingImportEntity::class,
         TombstoneEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class SzufladaDatabase : RoomDatabase() {
@@ -51,10 +51,17 @@ abstract class SzufladaDatabase : RoomDatabase() {
             }
         }
 
+        /** v3: `meeting.hiddenAt` — wpisy bez żadnej kopii chowamy, ale zachowujemy rekord. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `meeting` ADD COLUMN `hiddenAt` INTEGER")
+            }
+        }
+
         fun build(context: Context): SzufladaDatabase =
             Room.databaseBuilder(context, SzufladaDatabase::class.java, NAME)
                 .fallbackToDestructiveMigrationOnDowngrade()
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

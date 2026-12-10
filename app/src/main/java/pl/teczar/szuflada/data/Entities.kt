@@ -38,7 +38,13 @@ data class MeetingEntity(
     // Nazwa bazowa używana na Dysku. Null przed nadaniem tematu (nazwa bez tematu).
     val baseName: String?,
     val dayFolderId: String?,
-    val summaryFileId: String?
+    val summaryFileId: String?,
+    /**
+     * Ukryte w bibliotece: nie ma ani kopii lokalnej, ani pliku na Dysku.
+     * Rekordu nie kasujemy — jeśli plik wróci z kosza Dysku, wpis wraca z tytułem
+     * i zapisaną pozycją odsłuchu.
+     */
+    val hiddenAt: Long? = null
 )
 
 enum class FileRole { AUDIO, TXT, PDF, SUMMARY }

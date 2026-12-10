@@ -482,6 +482,11 @@ private fun PlayerCard(
         audio?.localPath?.let { java.io.File(it) }?.takeIf { it.exists() && it.length() > 0 }
     }
     val canPlay = localFile != null || (audio?.absent != true && audio?.driveFileId != null)
+    // Jedna akcja naprawcza: brakuje lokalnej kopii → pobierz, brakuje pliku na Dysku → wyślij.
+    val repair = pl.teczar.szuflada.data.SyncRules.repair(
+        hasLocal = localFile != null,
+        hasDrive = audio?.driveFileId != null && audio?.absent != true
+    )
     val sourceLabel = when {
         localFile != null && audio?.absent == true -> "Odsłuch z urządzenia (brak na Dysku)"
         audio?.absent == true && localFile == null -> "Nagranie usunięte z Dysku"
@@ -659,9 +664,9 @@ private fun PlayerCard(
                             color = SzufladaColors.InkMuted
                         )
                     }
-                } else {
+                } else if (repair == pl.teczar.szuflada.data.RepairAction.DOWNLOAD) {
                     SecondaryAction(
-                        "Zachowaj offline",
+                        pl.teczar.szuflada.data.SyncRules.label(repair),
                         onPin,
                         // Ikona pobierania odróżnia akcję plikową od skoków −15/+15 s obok.
                         icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_download)
@@ -787,7 +792,7 @@ private fun PlayerCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Przywróć na Dysk")
+                    Text("Wyślij na Dysk")
                 }
                 // Destrukcyjna akcja zostaje W banerze, ale jako mniejszy przycisk z obwódką
                 // przy prawej krawędzi: na e-inku sam czerwony tekst był zbyt słaby i za mały
