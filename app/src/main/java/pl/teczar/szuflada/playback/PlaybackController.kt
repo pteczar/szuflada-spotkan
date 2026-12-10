@@ -142,7 +142,16 @@ object PlaybackController {
     }
 
     fun pause() { exo?.pause() }
-    fun play() { exo?.play() }
+    fun play() {
+        // Diagnostyka: „play” bez efektu bywa stanem IDLE/ENDED odtwarzacza, a nie błędem
+        // sieci — log pokazuje, na czym stoimy.
+        RecLog.event(
+            "player.play",
+            "exo=${exo != null} state=${exo?.playbackState} pos=${exo?.currentPosition} " +
+                "dur=${exo?.duration} ready=${exo?.playWhenReady} src=$currentSource mid=$currentMeetingId"
+        )
+        exo?.play()
+    }
     fun seekTo(ms: Long) { exo?.seekTo(ms.coerceAtLeast(0)) }
     fun isPlaying(): Boolean = exo?.isPlaying == true
     fun positionMs(): Long = exo?.currentPosition ?: 0L

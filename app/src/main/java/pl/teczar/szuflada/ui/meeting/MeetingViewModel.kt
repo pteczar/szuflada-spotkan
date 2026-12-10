@@ -411,6 +411,12 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
 
     fun togglePlayback() {
         val player = pl.teczar.szuflada.playback.PlaybackController
+        // Jeśli odtwarzacz nie stoi na tym spotkaniu (albo nie ma go wcale), najpierw go wczytaj —
+        // „play” na pustym odtwarzaczu nic nie robił i wyglądało to jak zepsute odtwarzanie z Dysku.
+        if (player.currentMeetingId() != meetingId) {
+            pl.teczar.szuflada.rec.RecLog.event("player.play.reload", "mid=$meetingId")
+            maybeLoadPlayer(state.value.detail)
+        }
         if (player.isPlaying()) {
             player.pause()
             savePositionNow()
