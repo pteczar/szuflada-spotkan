@@ -235,11 +235,14 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
         // kapsułka „Wznów od …”. Wcześniej karta startowała na zapisanej pozycji, przez co
         // „Wznów” i „play” robiły dokładnie to samo.
         val start = 0L
+        // Ścieżka bywa nieaktualna: aplikacja zwalnia lokalną kopię po weryfikacji wysyłki.
+        // Wcześniej odtwarzacz dostawał nieistniejący plik i za każdym wejściem zgłaszał błąd.
+        val usableLocal = audio.localPath?.let { java.io.File(it) }?.takeIf { it.isFile && it.length() > 0 }?.absolutePath
         pl.teczar.szuflada.playback.PlaybackController.load(
             context = getApplication(),
             track = pl.teczar.szuflada.playback.PlaybackController.Track(
                 meetingId = meetingId,
-                localPath = audio.localPath,
+                localPath = usableLocal,
                 driveFileId = audio.driveFileId,
                 durationMs = detail.meeting.durationMs
             ),
@@ -248,7 +251,7 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
         transient.value = transient.value.copy(
             positionMs = 0L,
             durationMs = detail.meeting.durationMs,
-            source = if (audio.localPath != null) "device" else "drive"
+            source = if (usableLocal != null) "device" else "drive"
         )
     }
 
@@ -512,17 +515,23 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
         val player = pl.teczar.szuflada.playback.PlaybackController
         if (player.currentMeetingId() == meetingId) {
             val error = player.lastError
+            val audio = state.value.detail?.file(FileRole.AUDIO)
+            // Nie straszymy użytkownika brakiem kopii lokalnej, bo sami ją zwalniamy po
+            // udanej wysyłce. Komunikat mówi, co się dzieje naprawdę: albo gramy z Dysku,
+            // albo plik jest jeszcze w kolejce wysyłki.
+            val explained = player.fallbackNotice ?: error?.let {
+                if (audio?.driveFileId != null) {
+                    "Gram z Dysku — kopia na urządzeniu została już zwolniona."
+                } else {
+                    "Nagranie jest jeszcze wysyłane na Dysk — odsłuch za chwilę."
+                }
+            }
+            if (error != null && explained != null) player.clearError()
             transient.value = transient.value.copy(
                 playing = player.isPlaying(),
                 positionMs = player.positionMs(),
                 durationMs = player.durationMs(),
-                // Błąd odtwarzania był wcześniej niewidoczny — nagranie „przeskakiwało”
-                // na koniec bez słowa wyjaśnienia.
-                message = transient.value.message
-                    ?: player.fallbackNotice
-                    ?: error?.let {
-                        "Nie udało się odtworzyć nagrania z urządzenia. Spróbuj odsłuchu z Dysku."
-                    }
+                message = transient.value.message ?: explained
             )
         }
     }

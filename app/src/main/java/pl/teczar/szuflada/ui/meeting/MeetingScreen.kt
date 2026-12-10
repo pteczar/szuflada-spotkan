@@ -596,8 +596,13 @@ private fun PlayerCard(
             val savedMs = state.detail?.playback?.positionMs ?: 0L
             // Play gra zawsze od początku, więc kapsułka ma sens tylko wtedy, gdy ostatnie
             // miejsce jest inne niż to, gdzie stoi odtwarzacz (po wejściu: 00:00 vs zapisane).
+            // Nie ma czego wznawiać, gdy zapisane miejsce jest już przy końcu nagrania
+            // (8-sekundowy plik pokazywał „Wznów od 00:07”, co wyglądało na błąd).
+            val durationMs = state.detail?.meeting?.durationMs ?: 0L
             val awayFromSaved = savedMs > 1_000 &&
                 !state.playing &&
+                durationMs > 0 &&
+                savedMs < durationMs - 2_000 &&
                 kotlin.math.abs(state.positionMs - savedMs) > 2_000
             if (awayFromSaved) {
                 Surface(

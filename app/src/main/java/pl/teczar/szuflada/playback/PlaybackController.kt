@@ -31,6 +31,9 @@ object PlaybackController {
     var lastError: String? = null
         private set
 
+    /** Czyści alarm po tym, jak karta pokazała wyjaśnienie (nie powtarzamy go w kółko). */
+    fun clearError() { lastError = null }
+
     enum class Source { None, Local, Drive }
 
     data class Track(
@@ -130,7 +133,11 @@ object PlaybackController {
         val context = appContext ?: return
         if (currentSource != Source.Local || track.driveFileId == null) return
         RecLog.event("player.fallback", "mid=${track.meetingId}")
-        fallbackNotice = "Kopia na urządzeniu jest nieczytelna — gramy z Dysku."
+        // Fallback zadziałał, więc nie straszymy błędem: użytkownik dostaje informację,
+        // że plik lokalny został zwolniony i gramy z Dysku (wcześniej widział „Uwaga:
+        // nie udało się odtworzyć”, mimo że dźwięk już leciał z chmury).
+        lastError = null
+        fallbackNotice = "Gram z Dysku — kopia na urządzeniu została już zwolniona."
         load(context, track.copy(localPath = null), lastStartMs, playWhenReady = exo?.playWhenReady ?: true)
     }
 
