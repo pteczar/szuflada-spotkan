@@ -21,6 +21,9 @@
 | Packet header = 1 byte version, 1 byte type, 4 bytes payload (network order) | `PairingPacketHeader`, `ReadHeader` |
 | Types used: `SPAKE2_MSG`, then `PEER_INFO` encrypted | `DoExchangeMsgs`, `DoExchangePeerInfo` |
 | Names include the NUL: `adb pair client\0`, `adb pair server\0` | `pairing_auth.cpp` `kClientName` |
+| SPAKE2 message is 32 bytes; key material 64 bytes | `spake25519` / confirmed in `adb-kt` `PairingAuth.kt` |
+| AES key = HKDF-SHA256(key material, salt empty, info `"adb pairing_auth aes-128-gcm key"`), 16 bytes | `aes_128_gcm.cpp` lines 41-47 |
+| GCM nonce = 12 bytes: first 8 are a little-endian sequence counter, rest zero; ciphertext = plain + 16-byte tag; separate counters for encrypt and decrypt | `aes_128_gcm.cpp` `Encrypt`/`Decrypt` |
 | Java's JSSE has **no** keying-material exporter — BouncyCastle TLS is required | `adb-kt` uses `org.bouncycastle.tls` for exactly this reason |
 
 ## Candidate source code (licences checked 12 December 2026)
