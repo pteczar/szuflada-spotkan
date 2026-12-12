@@ -1,0 +1,63 @@
+# Call capture — integration plan and order of work
+
+Status: planning, 12 December 2026. Evidence behind it: `FEATURE-CALL-RECORDING.md`,
+`CALL-CAPTURE-TEST-PLAN.md`, and the first real recording from our own daemon (32.5 s, both sides
+transcribed after band-limiting to 200–3400 Hz).
+
+## What already works
+
+- The daemon carried inside the APK starts as `shell` (uid 2000) and records `VOICE_CALL` at 48 kHz
+  mono. Verified on the moto g200 with a real call: the caller's IVR prompt and the owner's answers are
+  both in the file, in the right order.
+- The recording survives being pulled off the phone and transcribed on the desktop.
+- The probe harness (`tools/record-call-probe.ps1`) starts the daemon detached and recovers the PCM if
+  the WAV header was never written.
+
+## What is missing, and why order matters
+
+Two workstreams, and only one of them is on the critical path for the other:
+
+| Phase | User-visible outcome | Depends on | Risk |
+|---|---|---|---|
+| A. Entry in the library | After a call the recording appears in Szuflada as a call, syncs to Drive, can be transcribed and exported | nothing new — the file already exists | low, but touches the data model (migration) |
+| B. Start from the phone | One tap in Szuflada arms recording; no laptop, no cable | A's file contract (where the daemon writes, what metadata it leaves) | high: SPAKE2/TLS pairing written by us |
+
+**A goes first.** It is the shorter path to something the owner can see and judge, and it fixes the
+contract — directory, file names, metadata JSON — that phase B's socket handover must honour. Doing B
+first would mean designing the handover against a pipeline nobody has run yet, and the risky piece
+would block the visible one. B is not wasted waiting: its pairing spike (0B.1) can run in parallel
+because it touches no product code.
+
+## Phase A — the call becomes an entry
+
+1. **Storage contract.** The daemon writes to
+   `/sdcard/Android/data/pl.teczar.szuflada/files/calls/<yyyyMMdd_HHmmss>/`:
+   `audio.pcm` (48 kHz mono s16le, always final), `audio.wav` (best effort), `call.json`
+   (`startedAtUtcMs`, `endedAtUtcMs`, `source`, `sampleRate`, `channels`, `bytes`, `quality`,
+   `durationMs`, `version`). Shell can write this directory; the app owns it and needs no permission.
+2. **Importer.** A `CallImporter` runs at app start and after each recording stop: it takes every
+   complete session directory, encodes PCM → AAC → ADTS frames using the existing `Adts` helpers,
+   muxes with the existing `RecordingMuxer`, and inserts the entry with the same code path
+   `RecordingRecovery.persistRecovered` uses. No new muxer, no second way to write an entry.
+3. **Data model.** `kind` column on `library` (`MEETING` default | `CALL`), Room migration 3 → 4, and
+   `appProperties.kind` on the Drive side. A missing value means `MEETING`, so old files keep working.
+4. **UI.** The entry shows "Rozmowa" with the phone tile, degradation labels (both sides / only my voice /
+   not recorded), and the tablet stays out of it entirely.
+5. **Acceptance.** Place a recorded session in the directory, open the app: one call entry, correct
+   duration ±3 s against `call.json`, audio plays, uploads to Drive, transcribes. No duplicate on the
+   second start. Screenshots on both devices.
+
+## Phase B — arming from the phone
+
+1. Pair the app with the phone's own wireless debugging over `127.0.0.1` (SPAKE2 + TLS, written by us;
+   `dadb` covers only the client half).
+2. Keep the session for seconds only: start the daemon, close the session, the daemon outlives it.
+3. Boot behaviour: one system "Zezwól" tap is acceptable, a fresh pairing code is not.
+4. Acceptance = the 0B table in `CALL-CAPTURE-TEST-PLAN.md`, plus the end-to-end test: arm in the app,
+   receive a call, talk, hang up, entry appears — with the laptop switched off.
+
+## What is deliberately not in either phase
+
+Incoming calls and Bluetooth are tested in 1.11, after the capture path is proven on outgoing calls.
+Auto-stop on call end arrives with phase B (the daemon owns call state); until then a recording covers
+the whole armed window and is trimmed at import.
