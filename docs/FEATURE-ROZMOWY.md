@@ -1,104 +1,123 @@
 # Nagrywanie rozmów telefonicznych
 
-Plan funkcji, która ma robić jedną rzecz: naciskasz w trakcie rozmowy „Nagraj", nagranie leci tym
-samym torem co spotkania, a po rozłączeniu kończy się samo. Nazwa wpisu to „Rozmowa", nie
-„Spotkanie". Działa tylko na telefonie.
+Wersja poprawiona po researchu. Poprzednia wersja twierdziła, że bez roota zostaje tylko
+głośnomówiący i mikrofon. To było nieprawda i warto to zapisać, żeby nikt nie powtórzył błędu:
+skoro słyszysz rozmówcę, jego głos da się odebrać. Nie zwykłą aplikacją, ale procesem
+o uprawnieniach powłoki (uid 2000), uruchomionym przez ADB.
 
-## Co jest możliwe, a co nie (bez owijania)
+## Jak to naprawdę działa
 
-Android od wersji 10 nie pozwala aplikacjom trzecim dotknąć strumienia rozmowy. `VOICE_CALL`,
-`VOICE_UPLINK`, `VOICE_DOWNLINK` i `AudioPlaybackCapture` są zablokowane uprawnieniem systemowym,
-którego nie dostaje podpisany kluczem własnym APK. Root i moduły Xposed to inna rozmowa i nie
-wchodzimy w to.
+Android blokuje aplikacjom trzecim źródła `VOICE_CALL`, `VOICE_UPLINK`, `VOICE_DOWNLINK`
+i przechwytywanie dźwięku z ekranu, bo wymagają uprawnienia systemowego. Konto `shell`, do którego
+dostajemy się przez ADB, ma te uprawnienia nadane fabrycznie. Sztuczka polega na tym, żeby nasz kod
+uruchomić jako `shell`, a nie jako aplikację.
 
-Zostaje droga akustyczna, ta sama, którą Cube ACR nagrywa u Ciebie dzisiaj: mikrofon zbiera głos
-z głośnika, więc rejestruje obie strony. To znaczy, że:
+Trzy działające dowody, że to nie teoria:
 
-- działa tylko na głośnomówiącym; przy słuchawce i Bluetooth rozmówca po prostu nie istnieje
-  w nagraniu,
-- jakość zależy od głośności i akustyki pomieszczenia, a nie od aplikacji,
-- telefon musi zgodzić się na dostęp do mikrofonu w trakcie połączenia. Część modeli wycisza
-  mikrofon dla apek w trybie rozmowy. To trzeba sprawdzić na Twojej Motoroli, zanim obiecamy cokolwiek.
-
-Trzy modele (neon, hydrogen, flash-lite) dostały ten sam brief i zgodziły się co do jednego:
-na fabrycznym telefonie pełne nagranie „obu stron z linii" jest nieosiągalne. Najbliższy sensowny
-produkt to nagranie akustyczne z głośnika, a nie udawanie, że mamy dostęp do linii.
-
-## Spike: dwie godziny, żeby nie zbudować martwej funkcji
-
-Przed pisaniem produktu robimy mały test na Motoroli moto g200 5G. Wynik decyduje o tym, czy
-funkcja ma sens.
-
-Co mierzymy, na trzech krótkich rozmowach GSM (30 s każda):
-
-| Próba | Źródło | Co sprawdzamy |
-|---|---|---|
-| 1 | `VOICE_RECOGNITION` + głośnik | czy `AudioRecord` startuje w trakcie rozmowy, czy poziom nie jest zerem |
-| 2 | `MIC` + głośnik | różnica poziomów i ile słychać rozmówcę |
-| 3 | `UNPROCESSED` + głośnik | czy HAL nie wycisza i czy szum nie zabija transkryptu |
-
-Dodatkowo sprawdzamy `AudioRecord.getActiveRecordingConfiguration()` i `isClientSilenced`, bo to
-najszybszy sposób, żeby zobaczyć, czy system nas wycisza, zanim zgadujemy z pliku.
-
-Kryteria GO: obie strony słyszalne na głośniku, transkrypt z Whispera sensowny, plik zamyka się
-w ≤ 3 s po rozłączeniu, rozmowa nie jest zakłócona.
-
-Kryteria NO-GO: cisza, tylko nasz głos albo transkrypt nieczytelny. Wtedy nie robimy własnej
-nagrywarki, tylko import z Cube ACR: „Udostępnij" plik do Szuflady albo wrzucenie go na Dysk,
-a Szuflada przygarnia jak każdy inny plik. To jest uczciwsze niż przycisk, który udaje, że nagrywa.
-
-## Jak to wpasować w to, co już jest
-
-Zasada: zero nowych rur. Nagranie rozmowy to spotkanie z inną etykietą i innym trybem mikrofonu.
-
-**Baza.** Jedna kolumna `kind` w tabeli `meeting`, wartości `MEETING` i `CALL`, domyślnie `MEETING`.
-Migracja 3 → 4 to jedno `ALTER TABLE`. Ten sam znacznik jedzie na Dysk w `appProperties.kind`,
-żeby drugie urządzenie wiedziało, co to jest; brak wartości znaczy spotkanie, więc stare pliki
-działają bez zmian.
-
-**Nagrywanie.** Rozszerzamy `RecordingService` o tryb `CALL`, a nie piszemy drugiego serwisu.
-Tryb `CALL` musi wyłączyć dwie rzeczy, które dziś są słuszne dla spotkań, a dla rozmowy zabójcze:
-utratę audio focus przerywającą nagranie i kontrolę trybu audio, która traktuje `MODE_IN_CALL`
-jak „nagranie nie ma sensu". Źródło dźwięku: `VOICE_RECOGNITION`, z `MIC` jako zapasem, jeśli
-pierwsze nie wystartuje.
-
-**Start i stop.** Start jest ręczny, bo inaczej być nie może: od Androida 14 usługa mikrofonu nie
-może wystartować z tła, więc ani broadcast o stanie połączenia, ani automat nie mają prawa jej
-uruchomić. Przycisk w aplikacji albo akcja w powiadomieniu, którą pokazujemy, gdy telefon jest
-w trakcie rozmowy. Stop jest automatyczny: `TelephonyCallback` łapie `CALL_STATE_IDLE`, czekamy
-1,5–2 s (debounce, bo system potrafi mrugnąć stanem) i domykamy plik. Dla VoIP, gdzie telefon nie
-widzi połączenia, stopem jest powrót `AudioManager.mode` do `MODE_NORMAL` utrzymany przez kilka
-sekund.
-
-**Interfejs.** Bez nowej sekcji. W bibliotece na telefonie dochodzi przycisk „Nagraj rozmowę",
-a wpisy rozmów dostają chip „Rozmowa" i domyślny temat „Rozmowa". Reszta ekranów bez zmian.
-Na tablecie funkcja nie istnieje: brak przycisku, brak uprawnienia `READ_PHONE_STATE` w manifeście.
-
-**To, czego nie ruszamy.** Nazwy bazowe plików, folder dnia, wysyłka z weryfikacją SHA-256,
-zwalnianie kopii lokalnej, import z Dysku, ukrywanie wpisów bez kopii, jedna akcja naprawcza.
-Rozmowa to spotkanie z inną etykietą, więc cała reszta działa bez wiedzy o nowym typie.
-
-## Wersje: telefon i tablet mają się różnić na pierwszy rzut oka
-
-Jedno `applicationId` (`pl.teczar.szuflada`) i ten sam klucz podpisu, bo klient OAuth jest z tym
-związany i zmiana oznacza utratę dostępu do Dysku. Rozróżnienie robimy product flavors:
-
-| Wariant | Nazwa w launcherze | APK | Co ma |
+| Projekt | Licencja | Jak | Co potrafi |
 |---|---|---|---|
-| `phone` | Szuflada · Telefon | `szuflada-telefon-<wersja>.apk` | tryb rozmów, `READ_PHONE_STATE` |
-| `tablet` | Szuflada · Tablet | `szuflada-tablet-<wersja>.apk` | bez telefonii, bez tego uprawnienia |
+| ShizuCallRecorder | GPL-3.0 | Shizuku (ADB) + `AudioRecord` pod uid shell | obie strony, uplink i downlink rozdzielone w stereo, „działa też przy Bluetooth” |
+| JemRec | Apache-2.0 | sam paruje ADB na 127.0.0.1 i trzyma demona uid 2000 | obie strony, przycisk w powiadomieniu, auto-stop, alerty ciszy |
+| scrcpy `AudioDirectCapture` | Apache-2.0 | referencyjna implementacja przechwytywania pod shellem | źródło, z którego oba powyższe czerpały |
 
-To lepsze niż wykrywanie urządzenia w runtime, bo tablet nie dostaje uprawnienia, którego nigdy nie
-użyje, a nazwy widać w launcherze i w plikach. Koszt: flaga `BuildConfig.FEATURE_TELEPHONY`,
-trzy linijki manifestu w `src/phone/` i dwa `app_name`.
+Co z tego wynika:
 
-## Ryzyka, które trzeba mieć na stole
+- działa na fabrycznym telefonie, bez roota, na Androidzie 11+,
+- wymaga jednorazowego sparowania ADB i ponownego uzbrojenia po każdym restarcie (na Androidzie 11+
+  przez debugowanie bezprzewodowe, bez komputera),
+- jakość zależy od HAL-a producenta: jedne modele dają stereo rozdzielone, inne mono albo jedną stronę,
+- VoIP (WhatsApp, Teams) jest loterią do Androida 13; sensowna obsługa pojawia się od Androida 14.
 
-1. **HAL Motoroli wycisza mikrofon w trybie rozmowy.** Wtedy nie ma czego nagrywać i spike to wykaże.
-2. **Rozmówca z głośnika jest za cichy dla Whispera.** Nagranie będzie, transkrypt nie.
-3. **Bluetooth i słuchawka.** Tam nie ma drugiej strony, niezależnie od uprawnień.
-4. **Prawo.** Nagrywanie własnej rozmowy na własny użytek w Polsce jest legalne, publikowanie nie.
-   Aplikacja ma być do rozmów wewnętrznych, ale przy rozmowach z klientami warto o tym pamiętać.
+## Co to znaczy dla moto g200 5G
 
-Plan B, jeśli spike wypadnie negatywnie: Szuflada dostaje tylko import plików z Cube ACR przez
-„Udostępnij" i tyle. Bez przycisku, który nic nie nagrywa.
+Ten model kończy wsparcie na Androidzie 12. Rozmowy przez operatora (GSM/VoLTE) są w zasięgu,
+VoIP i Wi-Fi Calling praktycznie odpadają. Po restarcie tunel trzeba uzbroić jeszcze raz, bo bez
+roota nie ma jak przetrwać rebootu.
+
+## Dwie drogi, jedna decyzja
+
+**Droga B — import z zewnętrznego rejestratora.** JemRec albo ShizuCallRecorder nagrywa rozmowę
+u siebie, a Szuflada obserwuje ich katalog nagrań i tworzy z nich wpisy „Rozmowa” w swoim pipeline:
+nazwa bazowa, folder dnia, wysyłka z SHA-256, zwolnienie kopii, transkrypt i PDF bez zmian.
+
+Koszt: kilkaset linii importu i filtrów. Ryzyko regresji w istniejących funkcjach bliskie zeru,
+bo nie dotykamy nagrywania spotkań. Minus: dwie aplikacje i przycisk nagrywania poza Szufladą.
+
+**Droga A — własne przechwytywanie w Szufladzie.** Moduł z usługą shell (Shizuku UserService),
+`AudioRecord` z `VOICE_CALL` albo parą `UPLINK`+`DOWNLINK`, zapis przez `ParcelFileDescriptor`
+do katalogu staging, potem zwykły pipeline. Pełna kontrola UX: nasz przycisk, nasze powiadomienie,
+nasz auto-stop.
+
+Koszt: to nie jest „dorobienie funkcji”, a drugi silnik nagrywania. Oba projekty, które to robią,
+mają po 2500–4000 linii owiniętych wokół ukrytych API Androida (`FakeContext`, `ActivityThread`,
+`AttributionSource`, refleksja, obejścia na Androida 11 i 14). Do tego stały dług: aktualizacja
+systemu potrafi to zabić, a każdy nowy telefon wymaga nowego testu.
+
+## Rekomendacja po panelu
+
+Panel (neon, hydrogen, flash-lite) był zgodny bez wyjątku: **B teraz, A tylko jeśli B zawiedzie
+albo przeszkadza**. Trzy modele niezależnie policzyły to samo — import to dni, własny silnik to
+tygodnie i ryzyko, którego nie da się zamknąć testami jednostkowymi.
+
+Moja rekomendacja jest taka sama, z jednym zastrzeżeniem: najpierw sprawdzamy, czy moto g200 w ogóle
+oddaje obie strony przy uchu i przez Bluetooth. Jeśli nie oddaje, obie drogi są martwe i zostaje root
+albo przyznanie, że ten telefon tego nie potrafi.
+
+## Próba go/no-go: godzina, cztery rozmowy
+
+Do wykonania na telefonie, zanim napiszemy kod:
+
+1. Zainstaluj JemRec i ShizuCallRecorder, sparuj ADB. Sprawdź `getprop ro.build.version.release`.
+2. Nagraj cztery rozmowy po około 45 s, mówiąc naprzemiennie: przy uchu z wygaszonym ekranem
+   (najważniejsza próba), przez Bluetooth, przy zablokowanym ekranie oraz jedną w trybie mono,
+   jeśli aplikacja na to pozwala.
+3. Zmierz poziomy kanałów: `ffmpeg -i plik -af volumedetect -f null -`, osobno dla L i R.
+4. Próg GO: rozmówca powyżej −35 dBFS przy uchu i na Bluetooth, brak urwania po wygaszeniu ekranu,
+   transkrypt Whispera czytelny. NO-GO: cisza, jedna strona albo proces ubijany przy blokadzie ekranu.
+5. Zrób restart i zmierz, ile zajmuje ponowne uzbrojenie. To tarcie będziesz powtarzał codziennie.
+
+## Jeśli wybierzemy A: jak zbudować, żeby nie zabić reszty
+
+- Osobny moduł Gradle `:call-capture`, wchodzący tylko do wariantu `phone`. Tablet nie dostaje
+  ani kodu, ani uprawnień.
+- Przechwytywanie w procesie shell (Shizuku UserService), zapis przez `ParcelFileDescriptor`
+  do katalogu staging. Shell nie dotyka Room ani Dysku, to zostaje w aplikacji.
+- Nie piszemy strumieniowo do `.m4a` przez `MediaMuxer`, bo ubicie procesu zostawia plik bez
+  nagłówka `moov`. Zapisujemy ADTS-AAC albo fMP4 i domykamy kontener na końcu, a po crashu przy
+  starcie aplikacji.
+- Odzysk: istniejący `RecordingRecovery` dostaje plik staging i robi z niego normalne nagranie.
+- Nadzór: `pingBinder()`, `linkToDeath`, watchdog „brak nowych bajtów przez 2 s”, pomiar RMS obu
+  kanałów. Cisza i jednostronność muszą być widoczne jako ostrzeżenie, nie milczeć.
+- Licencje: z ShizuCallRecorder (GPL-3.0) nie bierzemy ani linijki, bo zaraża całą aplikację.
+  JemRec i scrcpy są na Apache-2.0, z nich można adaptować, z notą licencyjną i opisem zmian.
+
+## Interfejs, niezależnie od drogi
+
+Przycisk „Nagraj rozmowę” w bibliotece na telefonie, aktywny w trakcie połączenia. Przy uchu
+wygodniejsza bywa akcja w powiadomieniu, więc dajemy oba wejścia. Po zakończeniu rozmowy nagranie
+zamyka się samo (`CALL_STATE_IDLE` plus 1,5–2 s debounce), a wpis dostaje chip „Rozmowa”, domyślny
+temat „Rozmowa” i idzie tym samym torem co spotkania.
+
+Gdy tunel ADB nie jest uzbrojony, przycisk nie udaje, że działa: pokazujemy baner z odnośnikiem
+do Shizuku albo JemRec i jednym zdaniem, co trzeba zrobić.
+
+## Baza i wersje
+
+Kolumna `kind` w tabeli `meeting` (`MEETING`/`CALL`, domyślnie `MEETING`) i ten sam znacznik
+w `appProperties.kind` na Dysku. Migracja 3 → 4 to jedno `ALTER TABLE`. Brak wartości znaczy
+spotkanie, więc stare pliki działają bez zmian.
+
+Wydania zostają rozdzielone na warianty: `Szuflada · Telefon` i `Szuflada · Tablet`, pliki
+`szuflada-telefon-<wersja>.apk` i `szuflada-tablet-<wersja>.apk`. To samo `applicationId`
+i ten sam klucz podpisu, bo klient OAuth jest z nimi związany.
+
+## To, czego nie ruszamy
+
+Nazwy bazowe plików, foldery dni, wysyłka z weryfikacją SHA-256, zwalnianie kopii lokalnej, import
+z Dysku, ukrywanie wpisów bez kopii, jedna akcja naprawcza, tablet bez telefonii. Rozmowa jest
+spotkaniem z inną etykietą i innym źródłem dźwięku, nie osobnym produktem.
+
+## Prawo
+
+Nagrywanie własnej rozmowy na własny użytek jest w Polsce legalne, publikowanie nie. Przy rozmowach
+wewnętrznych problemu nie ma, przy rozmowach z klientami warto o tym pamiętać.
