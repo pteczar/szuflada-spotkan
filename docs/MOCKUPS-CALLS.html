@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Szuflada spotkań — makiety nagrywania rozmów</title>
+  <style>
+    /* Palette comes from docs/DESIGN-SYSTEM.md and ui/theme/Theme.kt. Nothing new is introduced. */
+    :root {
+      color-scheme: light;
+      --ink: #1c201d;
+      --muted: #535953;
+      --rule: #babeb6;
+      --soft: #eaede5;
+      --paper: #fafbf7;
+      --screen: #fffefa;
+      --accent: #963d26;
+      --strong: #656a64;
+      --ok: #2e5b3e;
+      --danger: #8c2f1b;
+      --disabled: #6a6f67;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+      background: #e9ece5;
+      font-synthesis: none;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; -webkit-text-size-adjust: 100%; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    h1, h2, h3, h4, p, ol, ul, figure { margin: 0; }
+    ol, ul { padding: 0; list-style: none; }
+    button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    main { max-width: 2132px; margin: 0 auto; padding: 40px 32px 72px; }
+
+    .page-head { border-bottom: 1px solid var(--rule); padding-bottom: 22px; }
+    .eyebrow { font-size: .8125rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+    h1 { margin-top: 8px; font-size: clamp(2rem, 3.4vw, 3.25rem); line-height: 1.04; letter-spacing: -.045em; }
+    .lede { max-width: 64ch; margin-top: 12px; font-size: 1rem; line-height: 1.55; color: var(--muted); }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px 24px; margin-top: 20px; font-size: .8125rem; color: var(--muted); }
+    .legend li { display: flex; align-items: center; gap: 8px; }
+
+    .strip { display: flex; gap: 28px; overflow-x: auto; padding: 28px 2px 12px; scroll-snap-type: x proximity; }
+    .strip > figure { flex: 0 0 390px; scroll-snap-align: start; }
+    figcaption { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; padding: 0 0 12px; }
+    figcaption strong { font-size: .9375rem; }
+    figcaption span { font-size: .8125rem; color: var(--muted); }
+    .strip-hint { margin-top: 4px; font-size: .8125rem; color: var(--muted); }
+
+    /* Phone frame: exactly 390 x 844, border included. */
+    .phone { width: 390px; height: 844px; border: 3px solid #343a35; border-radius: 32px; background: var(--screen); overflow: hidden; display: flex; }
+    .screen { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .statusbar { flex: none; height: 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .appbar { flex: none; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 20px; }
+    .appbar h2 { font-size: 26px; line-height: 1; letter-spacing: -.035em; font-weight: 700; }
+    .back { font-size: 15px; font-weight: 600; }
+    .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 4px 20px 0; }
+    .homebar { flex: none; height: 22px; display: grid; place-items: center; }
+    .homebar::before { content: ""; width: 64px; height: 4px; border-radius: 3px; background: #5a6058; }
+
+    .sync { display: flex; align-items: center; gap: 7px; min-height: 24px; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+    .check { width: 15px; height: 15px; border-radius: 50%; border: 1.4px solid currentColor; display: grid; place-items: center; font-size: 10px; line-height: 1; }
+
+    .state-row { display: flex; align-items: center; gap: 9px; min-height: 40px; margin: 6px 0 14px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--soft); font-size: 13.5px; font-weight: 650; }
+    .state-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); }
+    .state-dot.danger { background: var(--danger); }
+    .state-dot.accent { background: var(--accent); }
+
+    .scopes { display: inline-flex; align-self: flex-start; border: 1px solid var(--strong); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+    .scope { padding: 8px 14px; min-height: 38px; font-size: 13px; }
+    .scope.active { background: var(--ink); color: var(--screen); font-weight: 650; }
+    .search { display: flex; align-items: center; gap: 10px; min-height: 42px; margin-bottom: 10px; padding: 0 12px; border: 1px solid var(--strong); border-radius: 8px; font-size: 13.5px; color: var(--muted); }
+    .mag { flex: none; width: 14px; height: 14px; border: 1.6px solid currentColor; border-radius: 50%; position: relative; }
+    .mag::after { content: ""; position: absolute; right: -5px; bottom: -2px; width: 7px; height: 1.6px; background: currentColor; transform: rotate(45deg); }
+    .date-label { padding: 2px 0 8px; border-bottom: 1px solid var(--rule); font-size: 12.5px; font-weight: 600; color: var(--muted); }
+
+    .list { display: flex; flex-direction: column; }
+    .entry { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 12px 0; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: start; }
+    .list .entry:last-child { border-bottom: 0; }
+    .mark { flex: 0 0 22px; height: 22px; margin-top: 2px; display: grid; place-items: center; color: var(--ink); }
+    .sound { display: inline-flex; align-items: center; gap: 2px; height: 18px; }
+    .sound i { width: 2px; height: 9px; background: currentColor; }
+    .sound i:nth-child(2) { height: 15px; }
+    .sound i:nth-child(3) { height: 18px; }
+    .sound i:nth-child(4) { height: 12px; }
+    .sound i:nth-child(5) { height: 7px; }
+    .entry-main { min-width: 0; flex: 1; }
+    .entry-title { display: flex; align-items: center; gap: 8px; }
+    .entry-title strong { font-size: 16.5px; font-weight: 650; letter-spacing: -.01em; }
+    .chev { margin-left: auto; color: var(--muted); font-size: 20px; line-height: 1; }
+    .meta { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border: 1px solid var(--rule); border-radius: 6px; font-size: 11.5px; line-height: 16px; font-weight: 550; color: var(--muted); white-space: nowrap; }
+    .chip.kind { color: var(--ink); border-color: var(--strong); font-weight: 700; }
+    .chip.ok { color: var(--ok); border-color: var(--ok); }
+    .chip.warn { color: var(--danger); border-color: var(--danger); border-width: 1.5px; background: var(--soft); font-weight: 700; }
+    .chip.danger { color: var(--screen); background: var(--danger); border-color: var(--danger); font-weight: 700; }
+    .sub { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+    .sub.warn { color: var(--danger); font-weight: 600; }
+
+    .dock { margin-top: auto; display: grid; grid-template-columns: 1.45fr 1fr; gap: 10px; padding: 12px 0 8px; border-top: 1px solid var(--rule); }
+    .btn { min-height: 56px; border: 1px solid var(--strong); border-radius: 8px; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 15px; font-weight: 650; }
+    .btn.primary { background: var(--ink); color: var(--screen); border-color: var(--ink); font-size: 15.5px; }
+    .btn .line { display: flex; align-items: center; gap: 7px; }
+    .btn .subline { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+    .btn .subline.danger { color: var(--danger); }
+    .btn[aria-disabled="true"] { border-color: var(--rule); background: var(--soft); color: var(--muted); }
+    .btn[aria-disabled="true"] .line { color: var(--muted); }
+    .btn[aria-disabled="true"] svg { opacity: .55; }
+    .icon-cross { position: relative; display: inline-flex; }
+    .icon-cross::after { content: ""; position: absolute; left: -2px; right: -2px; top: 50%; height: 1.5px; border-radius: 1px; background: currentColor; transform: rotate(-45deg); }
+
+    .banner { margin: 2px 0 12px; padding: 12px 14px; border: 1.5px solid var(--danger); border-radius: 12px; background: var(--paper); }
+    .banner-head { display: flex; align-items: center; gap: 8px; }
+    .badge { flex: none; width: 18px; height: 18px; border: 1.5px solid var(--danger); border-radius: 50%; color: var(--danger); display: grid; place-items: center; font-size: 12px; font-weight: 800; line-height: 1; }
+    .banner strong { font-size: 15.5px; color: var(--danger); letter-spacing: -.01em; }
+    .banner p { margin-top: 6px; font-size: 13px; line-height: 1.45; }
+    .banner .btn { margin-top: 10px; min-height: 44px; flex-direction: row; background: var(--ink); color: var(--screen); border-color: var(--ink); font-size: 14.5px; width: 100%; }
+
+    .live { margin: 2px 0 12px; padding: 12px 14px; border: 1.5px solid var(--accent); border-left-width: 4px; border-radius: 12px; background: var(--paper); }
+    .live-head { display: flex; align-items: center; gap: 8px; }
+    .live-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    .live strong { font-size: 16.5px; letter-spacing: -.01em; }
+    .live .meta { margin-top: 3px; font-size: 13px; }
+    .live .btn { margin-top: 10px; min-height: 44px; flex-direction: row; gap: 8px; font-size: 14.5px; width: 100%; }
+    .stop-square { width: 10px; height: 10px; background: var(--ink); border-radius: 1px; }
+    .live .caption { margin-top: 8px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+
+    .steps { display: flex; flex-direction: column; gap: 10px; margin: 18px 0 20px; }
+    .steps li { display: flex; gap: 10px; font-size: 13.5px; line-height: 1.45; }
+    .num { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.2px solid var(--strong); display: grid; place-items: center; font-size: 11.5px; font-weight: 700; }
+    .field-label { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+    .code { display: flex; gap: 8px; }
+    .code span { width: 48px; height: 56px; border: 1.5px solid var(--strong); border-radius: 8px; display: grid; place-items: center; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .hint { margin-top: 8px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+    .help-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; border-bottom: 1px solid var(--rule); background: none; font-size: 13px; font-weight: 600; }
+    .help-row .chev { margin-left: auto; font-size: 18px; }
+    .quiet { min-height: 42px; border: 0; background: none; font-size: 14px; font-weight: 600; color: var(--muted); }
+    .tiny { font-size: 12px; color: var(--muted); text-align: center; }
+
+    .note { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--rule); border-left: 3px solid var(--strong); border-radius: 8px; background: var(--paper); font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+    .note h4 { margin-bottom: 6px; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+    .note p + p { margin-top: 6px; }
+    .note strong { color: var(--ink); }
+    .inside { margin-top: 20px; border: 0; border-left: 3px solid var(--ink); border-radius: 4px; background: var(--soft); color: var(--ink); font-size: 12px; line-height: 1.45; }
+    .date-label.mid { margin-top: 16px; }
+
+    .notif { padding: 12px 14px; border: 1px solid var(--rule); border-radius: 16px; background: var(--paper); box-shadow: 0 6px 18px rgba(28, 32, 29, .10); }
+    .notif-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); letter-spacing: .02em; }
+    .notif strong { display: block; margin-top: 6px; font-size: 13.5px; }
+    .notif p { margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+    .notif-actions { display: flex; gap: 16px; margin-top: 10px; font-size: 12.5px; font-weight: 700; }
+
+    .rules { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--ink); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+    .rules h2 { grid-column: 1 / -1; font-size: 1.5rem; letter-spacing: -.025em; }
+    .rule { padding: 18px; border: 1px solid var(--strong); border-radius: 12px; background: var(--paper); }
+    .rule h3 { margin-bottom: 8px; font-size: 1rem; }
+    .rule p { max-width: 58ch; font-size: .875rem; line-height: 1.55; color: var(--muted); }
+
+    @media (max-width: 900px) {
+      .rules { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 700px) {
+      main { padding: 20px 12px 40px; }
+      .strip { gap: 16px; }
+    }
+    @media print {
+      :root { background: #fff; }
+      main { max-width: none; padding: 0; }
+      .strip { display: block; overflow: visible; }
+      .strip > figure { break-inside: avoid; margin-bottom: 24px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header class="page-head">
+    <p class="eyebrow">Makiety aplikacji na Androida · wersja telefoniczna</p>
+    <h1>Nagrywanie rozmów</h1>
+    <p class="lede">Pięć stanów jednej funkcji: pierwsze połączenie, gotowość, utrata połączenia z nagrywaniem, rozmowa w trakcie i wpis po rozmowie. Ten sam język co w makietach spotkań — atrament na papierze, jedna czerwień zarezerwowana wyłącznie na trwające nagrywanie. Każda makieta ma dokładnie 390 × 844 px.</p>
+    <ul class="legend">
+      <li><span class="chip kind">Rozmowa</span> rodzaj wpisu — zostaje po zmianie tematu</li>
+      <li><span class="chip ok">Obie strony</span> nagranie pełne</li>
+      <li><span class="chip warn">Tylko mój głos</span> nagranie częściowe</li>
+      <li><span class="chip danger">Nie nagrano</span> brak pliku</li>
+    </ul>
+  </header>
+
+  <div class="strip">
+
+    <!-- 1 · NOT_PAIRED -->
+    <figure>
+      <figcaption><strong>1 · Niepołączone</strong><span>pierwsze uruchomienie</span></figcaption>
+      <section class="phone" aria-label="Makieta ekranu łączenia nagrywania rozmów">
+        <div class="screen">
+          <div class="statusbar" aria-hidden="true"><span>9:41</span><span>5G ▮ 82%</span></div>
+          <div class="appbar"><span class="back">‹ Szuflada</span></div>
+          <div class="body">
+            <h2 style="font-size:25px;line-height:1.15;letter-spacing:-.03em;margin-top:6px">Nagrywanie rozmów</h2>
+            <p style="margin-top:10px;font-size:14px;line-height:1.5">Android pozwala nagrywać rozmowy tylko aplikacji, która dostanie na to zgodę. Zgoda obowiązuje do restartu telefonu, a połączenie zostaje w telefonie. Po połączeniu nagrywanie włącza się samo przy każdej rozmowie.</p>
+            <ol class="steps">
+              <li><span class="num">1</span><span>W Ustawieniach otwórz <strong>Opcje programisty</strong> i włącz <strong>Debugowanie bezprzewodowe</strong>.</span></li>
+              <li><span class="num">2</span><span>Dotknij <strong>Sparuj urządzenie kodem</strong>. Telefon pokaże sześć cyfr.</span></li>
+              <li><span class="num">3</span><span>Przepisz je tutaj. Resztę zrobi Szuflada.</span></li>
+            </ol>
+            <p class="field-label">Kod z telefonu</p>
+            <div class="code" role="img" aria-label="Wpisany kod: 4, 8, 2, 9, 1, 6">
+              <span>4</span><span>8</span><span>2</span><span>9</span><span>1</span><span>6</span>
+            </div>
+            <p class="hint">Kod jest ważny dwie minuty. Jeśli wygaśnie, telefon pokaże nowy.</p>
+            <button class="help-row" type="button">Gdzie znajdę ten kod?<span class="chev" aria-hidden="true">›</span></button>
+            <button class="btn primary" type="button" style="margin-top:18px">Połącz</button>
+            <button class="quiet" type="button">Zrób to później</button>
+            <p class="tiny">Bez tego nagrywają się tylko spotkania.</p>
+            <p class="inside">Po restarcie telefonu Android 12 może jeszcze raz poprosić o zgodę. Wystarczy dotknąć „Zezwól” — nowego kodu nie będzie trzeba, dopóki debugowanie bezprzewodowe jest włączone.</p>
+          </div>
+          <div class="homebar" aria-hidden="true"></div>
+        </div>
+      </section>
+      <aside class="note">
+        <h4>Co widzi użytkownik</h4>
+        <p>Jedno pole: sześć cyfr z okna systemowego. Bez adresu, portu i nazw technicznych — resztę ustala Szuflada.</p>
+        <p><strong>Błąd:</strong> „Kod się nie zgadza. Telefon pokazuje nowy — przepisz go.” Kod wygasa po dwóch minutach i to też jest powiedziane wprost.</p>
+      </aside>
+    </figure>
+
+    <!-- 2 · ARMED -->
+    <figure>
+      <figcaption><strong>2 · Gotowe</strong><span>biblioteka z kaflem rozmowy</span></figcaption>
+      <section class="phone" aria-label="Makieta biblioteki z włączonym nagrywaniem rozmów">
+        <div class="screen">
+          <div class="statusbar" aria-hidden="true"><span>14:32</span><span>5G ▮ 86%</span></div>
+          <div class="appbar"><h2>Szuflada</h2><span class="chev" aria-hidden="true">⚙</span></div>
+          <div class="body">
+            <p class="sync"><span class="check" aria-hidden="true">✓</span> Zsynchronizowano z Dyskiem</p>
+            <div class="state-row"><span class="state-dot" aria-hidden="true"></span> Rozmowy: gotowe <span class="chev" aria-hidden="true">›</span></div>
+            <div class="scopes" role="group" aria-label="Szukaj według treści lub tematu"><span class="scope active">Treść</span><span class="scope">Temat</span></div>
+            <div class="search"><span class="mag" aria-hidden="true"></span> Szukaj w treści transkryptów</div>
+            <h3 class="date-label">12 grudnia 2026</h3>
+            <div class="list">
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" focusable="false"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Rozmowa</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">14:12–14:26 · 14 min</span>
+                  <span class="chips"><span class="chip kind">Rozmowa</span><span class="chip ok">Obie strony</span><span class="chip ok">Na Dysku</span><span class="chip">Brak TXT</span></span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Plan wyjazdu</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">10:00–10:45 · 45 min</span>
+                  <span class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">PDF</span></span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Zakupy na weekend</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">9:10–9:22 · 12 min</span>
+                  <span class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Brak TXT</span></span>
+                </span>
+              </button>
+              <h3 class="date-label mid">11 grudnia 2026</h3>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Bez tematu</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">18:00–18:16 · 16 min</span>
+                  <span class="chips"><span class="chip ok">Pobrano offline</span></span>
+                </span>
+              </button>
+            </div>
+            <div class="dock">
+              <button class="btn primary" type="button">＋ Nowe spotkanie</button>
+              <button class="btn" type="button" aria-label="Rozmowa. Nagrywa się sama. Otwiera ustawienia rozmów">
+                <span class="line">
+                  <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg>
+                  Rozmowa
+                </span>
+                <span class="subline">nagrywa się sama</span>
+              </button>
+            </div>
+          </div>
+          <div class="homebar" aria-hidden="true"></div>
+        </div>
+      </section>
+      <aside class="note">
+        <h4>Co widzi użytkownik</h4>
+        <p>Wiersz <strong>„Rozmowy: gotowe”</strong> stoi pod tytułem i jest widoczny bez rozwijania czegokolwiek. Kafel <strong>„Rozmowa”</strong> obok „Nowe spotkanie” nic nie uruchamia — otwiera arkusz ze stanem, ostatnią rozmową i przełącznikiem „Nagrywaj rozmowy”.</p>
+        <p>TalkBack czyta kafel jednym zdaniem: „Rozmowa. Nagrywa się sama. Otwiera ustawienia rozmów.”</p>
+      </aside>
+    </figure>
+
+    <!-- 3 · DAEMON_DOWN -->
+    <figure>
+      <figcaption><strong>3 · Brak połączenia</strong><span>nagrywanie nie działa</span></figcaption>
+      <section class="phone" aria-label="Makieta biblioteki z przerwanym nagrywaniem rozmów">
+        <div class="screen">
+          <div class="statusbar" aria-hidden="true"><span>15:04</span><span>5G ▮ 71%</span></div>
+          <div class="appbar"><h2>Szuflada</h2><span class="chev" aria-hidden="true">⚙</span></div>
+          <div class="body">
+            <div class="banner" role="alert">
+              <div class="banner-head"><span class="badge" aria-hidden="true">!</span><strong>Rozmowy nie są nagrywane</strong></div>
+              <p>Szuflada straciła połączenie z nagrywaniem. Nowe rozmowy nie powstaną, dopóki go nie przywrócisz.</p>
+              <button class="btn" type="button">Przywróć</button>
+            </div>
+            <div class="state-row"><span class="state-dot danger" aria-hidden="true"></span> Rozmowy: brak połączenia</div>
+            <div class="scopes" role="group" aria-label="Szukaj według treści lub tematu"><span class="scope active">Treść</span><span class="scope">Temat</span></div>
+            <div class="search"><span class="mag" aria-hidden="true"></span> Szukaj w treści transkryptów</div>
+            <h3 class="date-label">12 grudnia 2026</h3>
+            <div class="list">
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" focusable="false"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Rozmowa</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">12:05–12:09 · 4 min</span>
+                  <span class="chips"><span class="chip kind">Rozmowa</span><span class="chip warn">Tylko mój głos</span><span class="chip ok">Na Dysku</span></span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Plan wyjazdu</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">10:00–10:45 · 45 min</span>
+                  <span class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">PDF</span></span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Zakupy na weekend</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">9:10–9:22 · 12 min</span>
+                  <span class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Brak TXT</span></span>
+                </span>
+              </button>
+            </div>
+            <div class="dock">
+              <button class="btn primary" type="button">＋ Nowe spotkanie</button>
+              <button class="btn" type="button" aria-disabled="true" aria-label="Rozmowa. Niedostępna — brak połączenia">
+                <span class="line">
+                  <span class="icon-cross"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg></span>
+                  Rozmowa
+                </span>
+                <span class="subline danger">brak połączenia</span>
+              </button>
+            </div>
+          </div>
+          <div class="homebar" aria-hidden="true"></div>
+        </div>
+      </section>
+      <aside class="note">
+        <h4>Powiadomienie systemowe</h4>
+        <div class="notif">
+          <div class="notif-head"><span>Szuflada · teraz</span><span aria-hidden="true">▮</span></div>
+          <strong>Rozmowy nie są nagrywane</strong>
+          <p>Brak połączenia z nagrywaniem. Dotknij, aby przywrócić.</p>
+          <div class="notif-actions"><span>Przywróć</span></div>
+        </div>
+        <p style="margin-top:10px">Banner zostaje na ekranie, dopóki stan się nie zmieni — nie ma przycisku zamknięcia. Cicha awaria jest gorsza niż widoczna.</p>
+        <p>Rozmowa rozpoczęta w tym stanie pojawi się w szufladzie jako <strong>„Nie nagrano”</strong>.</p>
+      </aside>
+    </figure>
+
+    <!-- 4 · IN_CALL -->
+    <figure>
+      <figcaption><strong>4 · Rozmowa trwa</strong><span>nagrywanie w toku</span></figcaption>
+      <section class="phone" aria-label="Makieta biblioteki w trakcie nagrywania rozmowy">
+        <div class="screen">
+          <div class="statusbar" aria-hidden="true"><span>14:16</span><span>5G ▮ 84%</span></div>
+          <div class="appbar"><h2>Szuflada</h2><span class="chev" aria-hidden="true">⚙</span></div>
+          <div class="body">
+            <div class="live" role="status">
+              <div class="live-head"><span class="live-dot" aria-hidden="true"></span><strong>Nagrywam rozmowę</strong></div>
+              <p class="meta">04:12 · obie strony</p>
+              <button class="btn" type="button"><span class="stop-square" aria-hidden="true"></span>Zatrzymaj</button>
+              <p class="caption">Plik pojawi się w szufladzie po zakończeniu rozmowy.</p>
+            </div>
+            <div class="state-row"><span class="state-dot accent" aria-hidden="true"></span> Rozmowy: trwa nagrywanie</div>
+            <h3 class="date-label">12 grudnia 2026</h3>
+            <div class="list">
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" focusable="false"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Rozmowa</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">11:02–11:06 · 4 min</span>
+                  <span class="chips"><span class="chip kind">Rozmowa</span><span class="chip ok">Obie strony</span><span class="chip ok">Na Dysku</span></span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Plan wyjazdu</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">10:00–10:45 · 45 min</span>
+                  <span class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">PDF</span></span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Zakupy na weekend</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">9:10–9:22 · 12 min</span>
+                  <span class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Brak TXT</span></span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Kosztorys kuchni</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">8:20–8:40 · 20 min</span>
+                  <span class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span></span>
+                </span>
+              </button>
+            </div>
+            <div class="dock">
+              <button class="btn primary" type="button">＋ Nowe spotkanie</button>
+              <button class="btn" type="button" aria-disabled="true" aria-label="Rozmowa. Niedostępna — trwa rozmowa">
+                <span class="line">
+                  <span class="icon-cross"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg></span>
+                  Rozmowa
+                </span>
+                <span class="subline">trwa rozmowa</span>
+              </button>
+            </div>
+          </div>
+          <div class="homebar" aria-hidden="true"></div>
+        </div>
+      </section>
+      <aside class="note">
+        <h4>Powiadomienie systemowe</h4>
+        <div class="notif">
+          <div class="notif-head"><span>Szuflada · teraz</span><span aria-hidden="true">▮</span></div>
+          <strong>Nagrywam rozmowę</strong>
+          <p>04:12 · obie strony</p>
+          <div class="notif-actions"><span>Zatrzymaj</span></div>
+        </div>
+        <p style="margin-top:10px">Gdy w trakcie rozmowy zniknie głos rozmówcy, nagłówek zmienia się na <strong>„Nagrywam tylko mój głos”</strong>, a pod nim pojawia się „Nie słychać rozmówcy.”</p>
+        <p>Spotkanie i rozmowa nie nagrywają się naraz: trwające spotkanie ma pierwszeństwo, a rozmowa kończy się wpisem „Nie nagrano”.</p>
+      </aside>
+    </figure>
+
+    <!-- 5 · AFTER CALL -->
+    <figure>
+      <figcaption><strong>5 · Po rozmowie</strong><span>pełna, częściowa, nieudana</span></figcaption>
+      <section class="phone" aria-label="Makieta biblioteki z wpisami po rozmowach">
+        <div class="screen">
+          <div class="statusbar" aria-hidden="true"><span>17:02</span><span>5G ▮ 64%</span></div>
+          <div class="appbar"><h2>Szuflada</h2><span class="chev" aria-hidden="true">⚙</span></div>
+          <div class="body">
+            <p class="sync"><span class="check" aria-hidden="true">✓</span> Zsynchronizowano z Dyskiem</p>
+            <div class="state-row"><span class="state-dot" aria-hidden="true"></span> Rozmowy: gotowe <span class="chev" aria-hidden="true">›</span></div>
+            <h3 class="date-label">12 grudnia 2026</h3>
+            <div class="list">
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true" style="position:relative">
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg>
+                  <span aria-hidden="true" style="position:absolute;left:-2px;right:-2px;top:50%;height:1.5px;background:var(--danger);transform:rotate(-45deg)"></span>
+                </span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Rozmowa</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">16:40–16:41 · 1 min</span>
+                  <span class="chips"><span class="chip kind">Rozmowa</span><span class="chip danger">Nie nagrano</span></span>
+                  <span class="sub">Brak pliku dźwiękowego. Połączenie z nagrywaniem było przerwane.</span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" focusable="false"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Rozmowa</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">14:12–14:26 · 14 min</span>
+                  <span class="chips"><span class="chip kind">Rozmowa</span><span class="chip ok">Obie strony</span><span class="chip ok">Na Dysku</span></span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" focusable="false" style="opacity:.5"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Rozmowa</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">12:05–12:09 · 4 min</span>
+                  <span class="chips"><span class="chip kind">Rozmowa</span><span class="chip warn">Tylko mój głos</span><span class="chip ok">Na Dysku</span></span>
+                  <span class="sub warn">Nagranie częściowe — nie słychać rozmówcy.</span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Plan wyjazdu</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">10:00–10:45 · 45 min</span>
+                  <span class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">PDF</span></span>
+                </span>
+              </button>
+              <button class="entry" type="button">
+                <span class="mark" aria-hidden="true"><span class="sound"><i></i><i></i><i></i><i></i><i></i></span></span>
+                <span class="entry-main">
+                  <span class="entry-title"><strong>Notatki z budowy</strong><span class="chev" aria-hidden="true">›</span></span>
+                  <span class="meta">8:00–8:15 · 15 min</span>
+                  <span class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Brak TXT</span></span>
+                </span>
+              </button>
+            </div>
+            <div class="dock">
+              <button class="btn primary" type="button">＋ Nowe spotkanie</button>
+              <button class="btn" type="button" aria-label="Rozmowa. Nagrywa się sama. Otwiera ustawienia rozmów">
+                <span class="line">
+                  <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" fill="currentColor"/></svg>
+                  Rozmowa
+                </span>
+                <span class="subline">nagrywa się sama</span>
+              </button>
+            </div>
+          </div>
+          <div class="homebar" aria-hidden="true"></div>
+        </div>
+      </section>
+      <aside class="note">
+        <h4>Jak czytać wpisy</h4>
+        <p><strong>Pełne:</strong> chip „Obie strony”. <strong>Częściowe:</strong> przygaszona ikona, chip „Tylko mój głos” i zdanie „Nagranie częściowe…”. <strong>Nieudane:</strong> przekreślona ikona, wypełniony chip „Nie nagrano” i brak jakiegokolwiek czasu odtwarzania.</p>
+        <p>Trzy sygnały naraz — ikona, słowo, kolor — więc wpis zostaje czytelny także z daleka i bez rozróżniania barw.</p>
+      </aside>
+    </figure>
+
+  </div>
+  <p class="strip-hint">Makiety są w skali 1:1 (390 × 844 px). Na węższym ekranie przewiń w bok.</p>
+
+  <section class="rules" aria-labelledby="rules-heading">
+    <h2 id="rules-heading">Zasady widoczne w każdym stanie</h2>
+    <article class="rule">
+      <h3>Stan widać bez otwierania ustawień</h3>
+      <p>Wiersz „Rozmowy: …” pod tytułem, banner i powiadomienie mówią to samo. Gdy coś jest nie tak, widać to na liście, a nie dopiero po wejściu w ustawienia.</p>
+    </article>
+    <article class="rule">
+      <h3>Nagranie częściowe nigdy nie udaje pełnego</h3>
+      <p>Inna ikona, chip „Tylko mój głos” i zdanie pod datą. Plik da się odtworzyć, ale z daleka widać, że brakuje drugiej strony.</p>
+    </article>
+    <article class="rule">
+      <h3>Wyłączony przycisk mówi, dlaczego</h3>
+      <p>Powód jest w kaflu („brak połączenia”, „trwa rozmowa”) i powtarza się pod przyciskami. Żadnych szarych przycisków bez wyjaśnienia.</p>
+    </article>
+  </section>
+</main>
+</body>
+</html>

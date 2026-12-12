@@ -42,6 +42,48 @@ If 0A fails, the feature is dead on this phone: fall back to root (same daemon, 
 Shizuku is not acceptable to the owner. If 0A passes and 0B fails, the same root fallback applies, or
 the project waits for a phone with Android 13+ where the pairing survives reboots.
 
+## Stage 0A on this phone — the exact procedure
+
+The daemon lives in the app APK as `pl.teczar.szuflada.call.CallDaemon` (plain Java, no Kotlin behind
+it, because `app_process` launches it straight from the APK). It records `VOICE_CALL` at 48 kHz mono
+into raw PCM and wraps it into a WAV on a clean stop. A kill loses the header, never the audio:
+`ffmpeg -f s16le -ar 48000 -ac 1 -i call.pcm call.wav` recovers it.
+
+Two things had to be solved before the daemon produced any audio at all, both on 2026-12-12:
+
+1. **Attribution.** Built from a bare `app_process`, `AudioRecord` reports `RECORDSTATE_RECORDING` and
+   returns 0 bytes forever. It needs a `Context` whose `mAttributionSource` says
+   `uid=2000, package=com.android.shell` — the system context says `android`/1000, and the audio server
+   answers that with silence. The daemon now obtains the system context by reflection
+   (`ActivityThread.currentActivityThread().getSystemContext()` after `Looper.prepareMainLooper()`) and
+   rewrites the attribution.
+2. **Privacy flag.** `setPrivacySensitive(false)` on a private preset throws
+   `UnsupportedOperationException: Cannot request private capture with source: 4`. It must be set only
+   for `MIC`, `CAMCORDER`, `VOICE_RECOGNITION`, `VOICE_COMMUNICATION`, `UNPROCESSED`.
+
+Measured after both fixes: `SOURCE 4`, `rec=3`, 48 000-byte reads, a 3 s WAV that decodes
+(`pcm_s16le 48000 Hz mono`) — with `peak=0`, because no call was in progress. The MIC path was verified
+the same way (mean −35 dB, max −14.9 dB).
+
+Start it from the PC, over USB:
+
+```bat
+adb -s ZY22FD4CSR shell mkdir -p /sdcard/Documents/SzufladaProbe
+adb -s ZY22FD4CSR shell "CLASSPATH=$(adb -s ZY22FD4CSR shell pm path pl.teczar.szuflada | sed 's/package://') \
+  app_process /system/bin pl.teczar.szuflada.call.CallDaemon /sdcard/Documents/SzufladaProbe/call_test"
+```
+
+The daemon prints `SOURCE`, `READY`, a `TICK` every five seconds and `DONE` with the byte count. Stop it
+gently with `adb shell touch /sdcard/Documents/SzufladaProbe/call_test.stop`; then pull `.wav` and
+`.json`.
+
+`tools/record-call-probe.bat` wraps the whole thing: start, wait for Enter, stop, pull to
+`Desktop\callprobe`.
+
+What this proves tonight: the shell uid can read the call stream on this phone with our own code, our
+container survives, and the audio transcribes. What it does not prove: the pairing screen and the
+all-in-app start — those are stage 0B.
+
 ## Test matrix (cheapest first)
 
 | # | Test | Pass criterion | What we measure |
