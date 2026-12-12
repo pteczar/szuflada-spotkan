@@ -20,8 +20,14 @@ class SzufladaApp : Application(), Configuration.Provider {
         CallImporter.importPending(this)
         // Po restarcie procesu powiadomienie o nagrywaniu musi wrócić: inaczej właściciel nie wie,
         // że demon nadal nasłuchuje.
-        CallArmer.armedSession(this)?.let { dir ->
-            if (CallArmer.isArmed(this)) pl.teczar.szuflada.call.CallStatusNotifier.show(this, dir.absolutePath)
+        if (CallArmer.isArmed(this)) {
+            CallArmer.armedSession(this)?.let { dir ->
+                pl.teczar.szuflada.call.CallStatusNotifier.show(this, dir.absolutePath)
+            }
+        } else {
+            // Demon mógł zakończyć się sam (auto-stop po rozmowie) albo zginąć — powiadomienie
+            // nie może wtedy obiecywać, że nagrywanie trwa.
+            pl.teczar.szuflada.call.CallStatusNotifier.hide(this)
         }
     }
 

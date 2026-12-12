@@ -110,6 +110,11 @@ public final class CallDaemon {
                         ? " silenced=" + record.getActiveRecordingConfiguration().isClientSilenced() : ""));
             long nextTick = System.currentTimeMillis() + 5000;
             int reads = 0;
+            // Auto-stop: dopiero po usłyszanej rozmowie cisza oznacza jej koniec. Bez flagi
+            // „widziałem dźwięk” uzbrojenie na cały dzień zamknęłoby się w pierwszej minucie.
+            boolean sawAudio = false;
+            int windowPeak = 0;
+            long silentSince = 0L;
             while (running && !stop.exists()) {
                 int read = record.read(buf, 0, buf.length, AudioRecord.READ_BLOCKING);
                 if (reads < 3) {
@@ -129,8 +134,21 @@ public final class CallDaemon {
                     }
                     if (System.currentTimeMillis() >= nextTick) {
                         System.out.println("TICK bytes=" + bytes + " ms=" + (bytes / (SAMPLE_RATE * 2L) * 1000L)
-                                + " peak=" + peak + " at=" + now());
-                        nextTick = System.currentTimeMillis() + 5000;
+                                + " peak=" + peak + " window=" + windowPeak + " at=" + now());
+                        long nowMs = System.currentTimeMillis();
+                        if (windowPeak >= CallSilenceRule.PEAK_THRESHOLD) {
+                            sawAudio = true;
+                            silentSince = 0L;
+                        } else if (sawAudio && silentSince == 0L) {
+                            silentSince = nowMs;
+                        }
+                        windowPeak = 0;
+                        if (CallSilenceRule.isCallOver(sawAudio, silentSince == 0L ? 0L : nowMs - silentSince)) {
+                            System.out.println("AUTO_STOP silenceMs=" + (nowMs - silentSince) + " at=" + now());
+                            new FileOutputStream(stop).close();
+                            break;
+                        }
+                        nextTick = nowMs + 5000;
                     }
                     continue;
                 }
@@ -139,13 +157,28 @@ public final class CallDaemon {
                     int v = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
                     int a = Math.abs(v);
                     if (a > peak) peak = a;
+                    if (a > windowPeak) windowPeak = a;
                 }
                 bytes += read;
                 if (System.currentTimeMillis() >= nextTick) {
                     out.flush();
                     System.out.println("TICK bytes=" + bytes + " ms=" + (bytes / (SAMPLE_RATE * 2L) * 1000L)
-                            + " peak=" + peak + " at=" + now());
-                    nextTick = System.currentTimeMillis() + 5000;
+                            + " peak=" + peak + " window=" + windowPeak + " at=" + now());
+                    long nowMs = System.currentTimeMillis();
+                    if (windowPeak >= CallSilenceRule.PEAK_THRESHOLD) {
+                        sawAudio = true;
+                        silentSince = 0L;
+                    } else if (sawAudio && silentSince == 0L) {
+                        silentSince = nowMs;
+                    }
+                    windowPeak = 0;
+                    if (CallSilenceRule.isCallOver(sawAudio, silentSince == 0L ? 0L : nowMs - silentSince)) {
+                        System.out.println("AUTO_STOP silenceMs=" + (nowMs - silentSince) + " at=" + now());
+                        out.flush();
+                        new FileOutputStream(stop).close();
+                        break;
+                    }
+                    nextTick = nowMs + 5000;
                 }
             }
             record.stop();
