@@ -60,6 +60,7 @@ Environment, signing and tablet installation details: `docs/DEVELOPMENT.md`.
 | `docs/TRANSCRIPTION.md` | desktop pipeline, models, measured timings, GPU pitfalls |
 | `docs/DEVELOPMENT.md` | environment, build, signing, ADB, e-ink notes |
 | `docs/FEATURE-CALL-RECORDING.md` | phone call recording: options, platform limits, go/no-go |
+| `docs/CALL-CAPTURE-TEST-PLAN.md` | call capture: stage-0 spike, test matrix, rollout and kill switch |
 | `docs/PLAN.md` | what comes next and why |
 | `docs/BRIEF.md` | product requirements (source of truth) |
 | `docs/ACCEPTANCE-E2E.md` | acceptance scenarios A01–A16 |
