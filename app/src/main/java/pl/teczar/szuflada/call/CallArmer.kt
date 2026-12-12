@@ -28,6 +28,14 @@ object CallArmer {
     }
 
     fun arm(context: Context, onApprovalNeeded: () -> Unit = {}): Result {
+        // Debugowalny build trzyma klucz powłoki za drzwiami, które otwiera JDWP: kto podłączy
+        // się debugerem do procesu, ten może go wyjąć. Dlatego nagrywanie rozmów jest tylko w wydaniu.
+        if (pl.teczar.szuflada.BuildConfig.DEBUG) {
+            return Result.Failed(
+                "Build debugowalny nie nagrywa rozmów — w debugowalnej wersji da się przejąć " +
+                    "klucz powłoki przez debuger. Użyj wersji wydania."
+            )
+        }
         val root = File(context.getExternalFilesDir(null) ?: context.filesDir, "calls")
         root.mkdirs()
         val sessionId = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
