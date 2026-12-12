@@ -1,255 +1,189 @@
-# Wireless pairing inside Szuflada — implementation plan
+# Wireless pairing inside Szuflada — implementation plan (v3)
 
-> **For Hermes:** execute task-by-task with `subagent-driven-development`; nothing merges until Stage 0 passes.
+> **For Hermes:** execute task-by-task; nothing merges until Stage 0 passes. Panel A (3 roles) and Panel B (Gemini) findings are folded in; every row names the source it was checked against.
 
-**Goal:** the phone build pairs itself with its own `adbd` over Android wireless debugging, so arming a call needs **no computer**. One tap on the system dialog after each reboot remains — `AdbKeyStore` forgets the wireless-debugging authorisation on this phone every boot (repo record: `docs/FEATURE-CALL-RECORDING.md` rows 19–23; measured again 12 December 2026). A promise of "zero taps ever" would be false and is removed.
+**Goal:** the phone build pairs itself with its own `adbd` over Android wireless debugging, so arming a call needs **no computer**. One tap on the system dialog after each restart remains — `AdbKeyStore` forgets the wireless-debugging authorisation on this phone every boot (repo record `docs/FEATURE-CALL-RECORDING.md` rows 19–23; measured 12 December 2026). "Zero taps ever" is struck from the plan as false.
 
-**Architecture:** wireless ADB is **one connection with an in-band upgrade**, not two transports chosen up front: cleartext `CNXN` → device answers `STLS` → host answers `STLS` → TLS 1.3 handshake carrying our client certificate; inside TLS `AUTH` is ignored and the certificate is the identity. Pairing is a separate short-lived connection to the *pairing* port (shown with the code): TLS 1.3 first, then 64 bytes of keying material exported with label `adb-label\0`, appended to the six digits, then SPAKE2 (`spake25519`, SHA-512 of the password) and an AES-128-GCM `PEER_INFO` carrying our adb public key.
+**Architecture:** wireless ADB is **one connection with an in-band upgrade**: cleartext `CNXN` → device `STLS` → host `STLS` → TLS 1.3 with our client certificate → `OPEN shell:`. Inside TLS `AUTH` never runs; adbd compares the certificate's public key against `adb_keys`. Pairing is a separate short-lived connection to the **pairing** port: TLS 1.3 first, 64 bytes exported with label `"adb-label\0"`, appended to the six digits, then SPAKE2 (`spake25519`) and an AES-128-GCM `PEER_INFO` carrying our adb public key.
 
-**Tech stack:** Kotlin, BouncyCastle `bcprov`/`bctls` (MIT), the existing `LocalAdb` wire client reused on top of the TLS socket.
+**Tech stack — changed by the panel:** the platform's own TLS. `android.net.ssl.SSLSockets.exportKeyingMaterial(socket, label, context, keyLength)` exists **from API 31** (verified in the Android reference), which is exactly this phone, so **BouncyCastle is not needed for TLS or for the exporter** — no 9.7 MB, no R8 keep-rules for a TLS stack. What remains is a self-signed X.509 certificate built from the existing adb RSA key: a small DER builder, or `bcpkix` (+1.2 MB) if the builder proves fiddly. `minSdk` is 30, so the pairing screen is gated on API 31 with a clear message.
 
-**Why not the current shortcut:** `adb tcpip 5555` dies with the next reboot and `setprop persist.adb.tcp.port` is refused to `shell` (measured 12 December 2026). Pairing is the only computer-free path.
+**Why not the 5555 shortcut:** `adb tcpip 5555` dies with the next restart, `setprop persist.adb.tcp.port` is refused to `shell`, and that listener is a **plaintext legacy** path using `A_AUTH` — not the wireless-debugging TLS port.
 
 ---
 
-## Ground truth taken from AOSP (not memory)
+## Ground truth (AOSP sources + verified ports of them)
 
 | Fact | Source |
 |---|---|
-| TLS first, then PAKE; peer certificate is **not** verified | `pairing_connection/pairing_connection.cpp` `SetupTlsConnection` |
-| 64 bytes of TLS exporter material are **appended to the pairing code** | same file, `ExportKeyingMaterial(kExportedKeySize)` |
-| Packet header = 1 byte version, 1 byte type, 4 bytes payload (network order) | `PairingPacketHeader`, `ReadHeader` |
-| Types used: `SPAKE2_MSG`, then `PEER_INFO` encrypted | `DoExchangeMsgs`, `DoExchangePeerInfo` |
-| Names include the NUL: `adb pair client\0`, `adb pair server\0` | `pairing_auth.cpp` `kClientName` |
-| SPAKE2 is **BoringSSL `spake25519`, not RFC 9382**: `password_hash = SHA-512(password)` kept whole, fixed mask points M and N, message 32 bytes, key material 64 bytes, names `adb pair client\0` / `adb pair server\0` | `pairing_auth.cpp`; BoringSSL `spake25519`; `adb-kt` `PairingAuth.kt` |
-| AES key = HKDF-SHA256(key material, salt empty, info `"adb pairing_auth aes-128-gcm key"`), 16 bytes | `aes_128_gcm.cpp` lines 41-47 |
-| GCM nonce = 12 bytes: first 8 are a little-endian sequence counter, rest zero; ciphertext = plain + 16-byte tag; separate counters for encrypt and decrypt | `aes_128_gcm.cpp` `Encrypt`/`Decrypt` |
-| TLS is forced to **1.3 only** (min = max = `TLS1_3_VERSION`) | `tls/tls_connection.cpp` line 221 |
-| Keying material is exported with `SSL_export_keying_material(label="adb-label\0", label_len=10, context=NULL, use_context=false, len=64)` — **the NUL belongs to the label** | `tls/tls_connection.cpp` `ExportKeyingMaterial` (passes `sizeof(kExportedKeyLabel)`) |
-| `PEER_INFO` is a fixed **8192-byte** record: 1 byte type (`ADB_RSA_PUB_KEY = 0`), then the adb-format public key string, zero-padded | `pairing_connnection.h` struct + `adb-kt` `PeerInfo.kt` port |
-| The X.509 certificate is minted from **the same adb RSA key** and is presented both while pairing and on the transport connection (`_adb-tls-connect` requires a client certificate) | `adb-kt` `PairingIdentity.kt`, AOSP `adb_wifi.cpp` |
-| Java's JSSE has **no** keying-material exporter — BouncyCastle TLS is required | `adb-kt` uses `org.bouncycastle.tls` for exactly this reason |
+| Pairing: TLS first, peer cert **not** verified; transport: client cert **required** (`SSL_VERIFY_PEER\|SSL_VERIFY_FAIL_IF_NO_PEER_CERT`) | `pairing_connection.cpp`; `tls_connection.cpp`; `daemon/auth.cpp` |
+| Exporter: `label="adb-label\0"`, `label_len=10`, `context=NULL`, `len=64` — the NUL belongs to the label | `tls_connection.cpp` (`sizeof(kExportedKeyLabel)`) |
+| PAKE password = 6 ASCII digits ‖ 64-byte exporter = 70 bytes, no separator | `pairing_connection.cpp` `SetupTlsConnection` |
+| SPAKE2 is **BoringSSL `spake25519`**, not RFC 9382: `password_hash = SHA-512(password)`, fixed mask points M/N, cofactor fix on the mask scalar, transcript = SHA-512 over length-prefixed client_name, server_name, alice_msg, bob_msg, DH point, password_hash; message 32 B, key 64 B | `pairing_auth.cpp`; BoringSSL `spake25519`; `adb-kt` `PairingAuth.kt` |
+| Names are 16 bytes incl. NUL: `adb pair client\0`, `adb pair server\0`; **we are Alice** (TCP client = TLS client) | `pairing_auth.cpp` `kClientName`, `kServerName` |
+| Header = version `0x01` ‖ type ‖ uint32 length big-endian; type `0x00` = `SPAKE2_MSG`, `0x01` = `PEER_INFO`; version≠1, unknown type, length 0 or >16384 must be rejected | `proto/pairing.proto`, `ReadHeader` |
+| `PEER_INFO` plaintext = exactly 8192 B: byte 0 = `0x00` (`ADB_RSA_PUB_KEY`), then the `.pub` text (base64 of the 520-byte `android_pubkey` + space + comment), zero-padded; ciphertext payload = 8208 | C struct; `adb_wifi.cpp`; `adb-kt` `PeerInfo.kt` |
+| The device's reply must be type `0x01` (`ADB_DEVICE_GUID`); any other type = pairing failed even if decryption worked | `pairing_connection.cpp` `DoExchangePeerInfo` |
+| AES key = HKDF-SHA256(IKM = the 64-byte SPAKE2 output, salt empty, info `"adb pairing_auth aes-128-gcm key"`, L=16); nonce = 8-byte little-endian counter ‖ 4 zero bytes, separate send/receive counters; 16-byte tag, no AAD | `aes_128_gcm.cpp` |
+| TLS pinned to 1.3 (min = max) | `tls_connection.cpp` line 221 |
+| Two ephemeral ports: pairing `_adb-tls-pairing._tcp` (alive only while the dialog is open; stops after one success or ~20 bad codes), transport `_adb-tls-connect._tcp` (re-randomised at every adbd start and every toggle) | `adb_wifi.cpp`; measured: `getprop service.adb.tls.port` empty |
+| Transport auth = certificate comparison (`EVP_PKEY_cmp`); `AUTH` is skipped there and exists only on the plaintext 5555 listener | `daemon/auth.cpp`, `adb_wifi.cpp` |
+| Android ships a **public exporter from API 31** — `SSLSockets.exportKeyingMaterial(socket, label, context, keyLength)` | Android API reference, `Added in API level 31` |
 
 ## Candidate source code (licences checked 12 December 2026)
 
 | Repo | Licence | Covers | Verdict |
 |---|---|---|---|
-| `rhythmcache/adb-kt` | Apache-2.0 | pairing + TLS 1.3 adb transport, Kotlin | primary candidate |
-| `xswl369/android-wireless-debug` | Apache-2.0 | pure-Java SPAKE2 + adb client, auto-pair | fallback / second opinion |
+| `rhythmcache/adb-kt` | Apache-2.0 | pairing + TLS transport in Kotlin (uses BC TLS) | reference for SPAKE2/`PEER_INFO`; its BC dependency is now unnecessary |
+| `xswl369/android-wireless-debug` | Apache-2.0 | pure-Java SPAKE2 + adb client | second opinion — check its M/N points and cofactor fix before trusting it |
 | `Flyfish233/spake2-java` | GPL-3.0 | SPAKE2 only | rejected — licence would infect the app |
 
 ---
 
-## Stage 0 — feasibility gate (desktop spike, nothing merges)
+## Stage 0 — on the phone, not on the laptop
 
-### Task 0.1: Prove the pairing handshake from a plain JVM program
+The panel's strongest correction: a desktop JVM proves BoringSSL↔BouncyCastle, which is no longer the plan, and proves nothing about Conscrypt, the loopback listener, or mDNS. Stage 0 therefore runs inside a debug build on the phone.
 
-**Objective:** a throwaway Java/Kotlin program on the laptop pairs a scratch key with the phone's own pairing dialog and then opens a TLS adb session returning `uid=2000(shell)`.
+### Task 0.1: Settle the promise with a measurement first (cheapest, most decisive)
 
-**Files:**
-- Create: `desktop/pairing-spike/build.gradle.kts`, `desktop/pairing-spike/src/main/kotlin/Spike.kt`
-- Reuse: `scratch/AdbMini.java` for the plain-socket shell client as a reference
+- Pair a **scratch** key from the laptop over Wi-Fi, restart the phone with the laptop off, reconnect with the stored key.
+- Write down what happens: accepted silently, "Allow" tap, or a fresh code — plus the delay.
+- This decides whether the goal is "no computer, one tap per boot" or something better. **If the answer differs, the promise is renegotiated with the owner before Stage 1.**
 
-**Step 1:** add BouncyCastle + the candidate pairing sources to the spike
-```kotlin
-dependencies {
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
-    implementation("org.bouncycastle:bctls-jdk18on:1.78.1")
-}
-```
+### Task 0.2: On-device harness — pair, then `id`
 
-**Step 2:** on the phone open *Wireless debugging → Pair device with pairing code*; read `IP:port` and the six-digit code off the screen (`uiautomator dump` shows both).
+- Debug-only entry point: enter pairing port + code, run pairing with the code that will ship (platform TLS), then open a `shell:` connection presenting the certificate and print `uid=2000(shell)`.
+- Gate: `PAIR OK`, decrypted reply type `0x01`, and `id` returns `uid=2000(shell)`.
 
-**Step 3:** run the spike
-```
-./gradlew run --args="192.168.100.138 <pairPort> <code>"
-```
-Expected: `PAIR OK`, then `uid=2000(shell)` from a `shell:` service over the TLS port.
+### Task 0.3: Negative tests, same harness
 
-**Step 4:** if it fails, capture the first failing packet boundary — the spike prints each stage (`tls handshake`, `exported key len`, `spake2 msg len`, `peer info decrypt`).
+- Connect **without** a client certificate → handshake must fail.
+- Connect **with a certificate from a different key** → rejected, even though pairing "succeeded".
+- Wrong six digits → typed `WrongCode`, not a timeout; the pairing port closes after repeated failures, so the dialog must be reopened.
 
-**Gate:** no Stage 1 work starts until Step 3 prints `PAIR OK` **and** the shell output. If it cannot be made to work, stop and take the fallback (computer step per boot, already shipped in #20).
+### Task 0.4: Port discovery
 
-### Task 0.2: Prove mutual TLS, not just TLS
+- Can the phone resolve its own `_adb-tls-connect._tcp`? Try `NsdManager` (needs `CHANGE_WIFI_MULTICAST_STATE` + `MulticastLock`) with Wi-Fi on, Wi-Fi off, wireless debugging toggled.
+- Record whether the port is visible; if not, the typed port is the primary path and mDNS a convenience.
 
-**Objective:** the transport connection (`_adb-tls-connect`) requires a **client certificate** minted from the same adb RSA key that was sent inside `PEER_INFO`. Plain TLS without a client cert must be rejected by adbd — that rejection is the test.
+### Task 0.5: Daemon survival and heartbeat
 
-- Export the same key as an X.509 self-signed certificate (BouncyCastle `bcpkix` in the spike only).
-- Connect **with** the certificate → `shell:` works. Connect **without** it → handshake fails. Record both outcomes in the spike log.
+- Start the daemon over the TLS `shell:`, close the socket, wait 10 s, check `pidof szuflada-call` and a growing `audio.pcm`. Repeat without `setsid` — must fail.
+- Confirm a heartbeat within 5 s of arming; otherwise the UI must name the step that failed.
 
-### Task 0.3: Pin the TLS parameters
+### Task 0.6: Known-answer vectors
 
-- Force TLS 1.3 (min = max), cipher `TLS_AES_128_GCM_SHA256`, group `x25519`.
-- Export keying material with the exact label `adb-label` and 64 bytes; print the first 8 bytes as hex so two runs can be compared.
-- Failure symptoms to watch for: BC silently negotiating TLS 1.2, JSSE rejecting exporter calls, `DefaultTlsClient` not presenting the certificate.
-
-### Task 0.4: Prove the daemon outlives the session
-
-- Start the daemon over the TLS `shell:` service, close the socket immediately, wait 10 s, then check `pidof szuflada-call` and that `audio.pcm` grew.
-- Do it twice: once with `setsid`, once without — the second must fail, confirming the mechanism rather than assuming it.
-
-### Task 0.5: Prove the port can be found
-
-- With wireless debugging on, run `NsdManager` discovery for `_adb-tls-connect._tcp` in a throwaway app (or `adb shell cmd mdns` equivalent) on the phone itself.
-- Toggle Wi-Fi off and on, toggle wireless debugging off and on; record whether the port is re-published and whether discovery sees it on the loopback.
-- Outcome decides Task 2.2b: if discovery is unreliable, the typed-in port becomes the primary path and mDNS a convenience.
+- Commit one real trace as test vectors: password, our SPAKE2 message, the peer's, the 64-byte key, the decrypted `PEER_INFO`.
+- "Alice agrees with Bob" tests prove only self-consistency — the panel is explicit that they cannot gate this stage.
 
 ---
 
-## Stage 1 — bring the code into the app
+## Stage 1 — identity and build
 
-### Task 1.1: Decide dependency vs vendoring, get consent
+### Task 1.1: Identity from the existing adb key (owner consent for build changes)
 
-**Objective:** one written decision, because `CONTRACT.md` forbids `build.gradle.kts` edits without the integrator's consent.
+- Reuse `filesDir/adb` RSA key — **never** a throwaway EC key: adbd authorises by comparing the certificate's RSA public key with `adb_keys`, so a scratch key that works in a spike is not the key the app uses at runtime.
+- Mint a self-signed X.509 certificate from that key (small DER builder; `bcpkix` only if needed); store key + cert + device GUID atomically (tmp + rename, one mutex shared with `CallArmer`).
+- Delete the unused `dev.mobile:dadb:1.2.6` dependency — declared, referenced only in a comment, and `LocalAdb`'s header records that it crashes this phone's adbd.
+- Consent must cover everything the change touches: `build.gradle.kts`, `settings.gradle.kts` if a JitPack dependency is chosen, ProGuard/R8 rules, the new manifest permission, and enabling minify if the size budget fails.
 
-- Option A — Gradle dependency on `adb-kt` plus BouncyCastle. Least code, but adds a third-party runtime dependency and a network fetch to the build.
-- Option B — vendor the pairing package (Apache-2.0 allows it) as `app/src/main/java/pl/teczar/szuflada/call/pairing/` with the licence header kept, plus BouncyCastle as the only new dependency.
-- **Recommendation:** Option B. It keeps the repo self-contained, keeps the licence question visible in-tree, and avoids depending on a two-star project's release cadence.
+### Task 1.2: Port the pairing code
 
-**Verification:** the decision recorded in `docs/CAL-CAPTURE-INTEGRATION-PLAN.md` and approved in a comment on #21 before any `build.gradle.kts` change.
-
-### Task 1.2: Add BouncyCastle and prove it builds
-
-**Files:** `app/build.gradle.kts` (needs consent), `gradle/libs.versions.toml`
-
-**Step 1:** add `bctls-jdk18on` + `bcprov-jdk18on`
-**Step 2:** `./gradlew :app:assembleRelease` → `BUILD SUCCESSFUL`, APK size delta recorded (panel flagged up to ~6 MB — measure, do not assume)
-**Step 3:** R8 rules for BouncyCastle — the library leans on reflection and a release build silently breaks it; add `-keep class org.bouncycastle.** { *; }` plus the provider registration line, then **test the release APK**, not the debug one
-**Step 4:** commit
-
-### Task 1.3: Port the pairing package
-
-**Files:**
-- Create: `app/src/main/java/pl/teczar/szuflada/call/pairing/PairingConnection.kt`, `Spake2.kt`, `Ed25519Group.kt`, `PeerInfo.kt`
-- Test: `app/src/test/java/pl/teczar/szuflada/call/pairing/Spake2Test.kt`
-
-**Step 1:** SPAKE2 unit test — Alice and Bob with the same password derive identical keys:
-```kotlin
-@Test fun samePasswordSameKey() {
-    val a = Spake2(Role.ALICE, CLIENT_NAME, SERVER_NAME)
-    val b = Spake2(Role.BOB, SERVER_NAME, CLIENT_NAME)
-    val aMsg = a.generateMessage("123456".toByteArray())
-    val bMsg = b.generateMessage("123456".toByteArray())
-    assertArrayEquals(a.processMessage(bMsg), b.processMessage(aMsg))
-}
-```
-**Step 2:** run it — expect failure until the group arithmetic is in
-**Step 3:** implement, re-run, expect green
-**Step 4:** packet framing test — header round-trip (version 1, type SPAKE2_MSG, size big-endian)
-**Step 5:** commit
+- `Spake2` port with the BoringSSL mask points and cofactor fix; unit tests include the Stage 0 vectors and a wrong-code case.
+- Header encode/decode tests: version, both types, rejection of length 0 and >16384.
+- `PeerInfo.encode()` must produce exactly 8192 bytes; the reply parser must require type `0x01`.
 
 ---
 
-## Stage 2 — replace the 5555 transport
+## Stage 2 — transport, state, UI
 
-### Task 2.1: Model wireless ADB as an in-band upgrade
+### Task 2.1: In-band upgrade in `LocalAdb`
 
-**Files:** modify `app/src/main/java/pl/teczar/szuflada/call/LocalAdb.kt`
+- Sequence: plaintext `CNXN` → device `CNXN` → `STLS` → `STLS` → TLS 1.3 with the client certificate → `OPEN shell:`.
+- Keep the legacy plaintext path (5555 + `A_AUTH`) behind a build flag until Stage 3 passes.
+- Do not touch daemon-critical behaviour: 4 s connect, 120 s approval window, `shell()` framing, "wait for `audio.pcm` inside the same shell". Add a fake-server replay test before the refactor lands.
 
-**Objective:** the wireless connection is not "a TLS socket instead of a plain one" — it starts cleartext and upgrades in band. Getting this wrong is the difference between "handshake fails" and "works".
+### Task 2.2: State as cache, never truth
 
-**Step 1:** sequence — send plaintext `CNXN`, read the device `CNXN`, send `STLS`, read `STLS`, then wrap the stream in TLS 1.3 with our client certificate, then `OPEN shell:…`
-**Step 2:** inside TLS, `AUTH` never happens (the certificate is the identity) — keep the RSA signature dance only in the legacy plaintext path
-**Step 3:** keep the 5555 plaintext path behind a build flag for development until Stage 3 passes
-**Step 4:** `./gradlew :app:testReleaseUnitTest` → the existing suites stay green
-**Step 5:** commit
+- Store identity, device GUID (also the mDNS instance name) and the last port.
+- Truth is the device's `adb_keys`: "Revoke USB debugging authorizations", factory reset, app-data clear, or our own key regeneration all invalidate it.
+- On handshake failure: clear the flag, keep the key, offer "Sparuj ponownie" (forgetting the key brings back the "Allow USB debugging?" tap — no code).
 
-### Task 2.2: Pairing state in the app
+### Task 2.3: Pairing screen (phone build only)
 
-**Files:** create `call/PairingStore.kt`; modify `CallArmer`
+- Two labelled fields — **Port parowania** and **Port połączenia** — plus the six-digit code; the system dialog cannot be read by the app, so the owner copies them.
+- Gate on API 31 and `Settings.Global.adb_wifi_enabled`; deep-link to developer settings when off.
+- Pairing runs in `viewModelScope` + `Dispatchers.IO`, `withTimeout` (5 s connect, 10 s handshake, 45 s total), socket closed on cancel, button disabled while running, failures mapped to Polish messages (zły kod / port zamknięty / przekroczono czas / debugowanie bezprzewodowe wyłączone).
 
-- Store the identity (key + certificate), the device GUID received in `PEER_INFO`, and the last known port.
-- **`paired` is a cache, never truth**: truth lives in the device's `adb_keys` and dies with "Revoke USB debugging authorizations", a factory reset, or our own key regeneration after a corrupt key file.
-- On handshake failure: clear the cached flag, keep the key, ask for a new code.
+### Task 2.4: Recovery after a restart
 
-**Verification:** unit test that `PairingStore` survives a process restart (write, re-read).
-
-### Task 2.2b: Find the connect port (measured fact)
-
-**Objective:** the *connect* port is not fixed and not in any property — `getprop service.adb.tls.port` is empty even with wireless debugging on (measured 12 December 2026), while the pairing port appears only in the pairing dialog. So the app must discover the port instead of remembering it.
-
-**Files:** create `call/WirelessDebuggingDiscovery.kt`; modify `CallArmer`
-
-- Primary: `NsdManager` lookup of `_adb-tls-connect._tcp`, which needs the `CHANGE_WIFI_MULTICAST_STATE` permission and a `MulticastLock`, and only makes sense when `Settings.Global.adb_wifi_enabled` is 1.
-- Fallback: one field in the pairing dialog where the owner types the port shown by Android.
-- Cache the discovered port only for the running process; re-discover on every connect.
-
-**Verification:** unit test for the resolver with a fake NsdManager; on-device check that arming works after toggling wireless debugging off and on (the port changes).
-
-### Task 2.3: UI on the phone build only
-
-**Files:** modify `ui/library/LibraryScreen.kt`, `MainActivity.kt`; gate with the existing telephony check
-
-- Empty state of the call button: „Sparuj z debugowaniem bezprzewodowym" → dialog with two fields (port, six-digit code) and a line of instructions.
-- Never rendered on the tablet (already gated by `FEATURE_TELEPHONY`).
+- Boot receiver that reports state; if `WRITE_SECURE_SETTINGS` is held, flip `adb_wifi_enabled` itself, otherwise show the banner with the one-tap instruction.
+- Arm = connect → launch detached → heartbeat ≤ 5 s → `ARMED`, else `ARMED_FAILED` naming the step.
 
 ---
 
-## Stage 3 — the real test
+## Stage 3 — acceptance with the laptop off
 
-### Task 3.1: Computer-free acceptance
-
-**Step 1:** reboot the phone, keep the laptop **off**
-**Step 2:** enable wireless debugging (survives reboot), open Szuflada, arm
-**Step 3:** place a call, talk 20 s, hang up, stop the recording in the app
-**Step 4:** expected: entry with the „Rozmowa" chip, audio playing both sides, `Na Dysku` after sync, transcript after the desktop pass
-**Step 5:** screenshot on phone and tablet; attach to #21
-**Step 6:** the checks the panel added, each of which can produce a false green:
-- **Session-close survival:** arm, close the app's connection, wait 10 s, confirm the daemon still writes (`pidof`, growing `audio.pcm`).
-- **adbd restart:** toggle wireless debugging off and on (this restarts adbd and changes the port), then arm again **without re-pairing** — the stored key must still be accepted.
-- **Release build:** repeat the arm on the R8-shrunk APK.
-- **App force-stop:** `am force-stop pl.teczar.szuflada` while a call record is running — the daemon must keep recording.
-- **No Wi-Fi:** wireless debugging off (LTE only) must produce a clear failure message, not a silent no-op.
+1. Restart the phone; laptop **off**; open Szuflada; arm; receive a call; talk 20 s; hang up; stop.
+2. Entry with the „Rozmowa" chip, both sides audible, `Na Dysku` after sync; transcription needs the laptop by design — record that "computer-free" covers arming and recording, not the transcript.
+3. Three restarts × one call: no code requested on runs 2–3; on run 1 exactly one "Allow" tap.
+4. Log `transport=tls keyfp=<sha256>` in the artifact and require it — a silent fallback to the plain 5555 path must fail the test.
+5. The daemon must have started **after** the restart (not a leftover); `am force-stop pl.teczar.szuflada` during a recording must not stop it.
+6. Audibility judged at the ear with the screen off and both scripted lines present in the transcript — "sounds fine on speaker" proves nothing on this HAL.
+7. Wireless debugging off → clear banner, not a silent no-op.
 
 ---
 
 ## Panel review (12 December 2026)
 
-Two panels ran the same day; both stay recorded so the decisions are auditable.
+Two panels, same day, same plan. **A:** three roles on the inherited model — protocol auditor, Android engineer, delivery sceptic (`hermes/cache/delegation/live/deleg_afbc1cc3/`). **B:** `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite`; `deepseek-v4-pro` returned nothing in two attempts and is recorded as **missing**, not invented.
 
-- **Panel A — three roles on the same model** (`delegate_task`, inherited model): protocol auditor, Android engineer, delivery sceptic. Transcripts under `hermes/cache/delegation/live/deleg_afbc1cc3/`.
-- **Panel B — two model families**: `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite` answered; `deepseek-v4-pro` was launched twice and returned nothing within the time budget (exit 143, empty output) — recorded as **missing**, not invented. One brief (`scratch/panel/brief.md`), answers kept next to it.
+### What changed because of the panels
 
-### Consensus, and what was verified in source
-
-| Finding | Raised by | Verification | Where it landed |
+| Finding | Source | Verified how | Landed in |
 |---|---|---|---|
-| Exporter label is `"adb-label"` **with the NUL**, length 10, no context | A-protocol, B-neon, B-hydrogen | `tls_connection.cpp` uses `sizeof(kExportedKeyLabel)` — **confirmed** | facts table, Task 0.3 |
-| TLS pinned to 1.3; BC defaults to 1.2 | A-protocol, B-neon, B-hydrogen | `tls_connection.cpp` line 221 — **confirmed** | Task 0.3 |
-| Transport is mutual TLS with a certificate minted from the adb key | A-protocol, A-engineer, B-neon, B-hydrogen | `adb-kt` `PairingIdentity.kt` — **confirmed** | Task 0.2 |
-| `PEER_INFO` = 8192-byte record, type 0 = adb key string | B-neon, B-hydrogen | `PeerInfo.kt`, port of the C struct — **confirmed** | facts table, Task 1.3 |
-| Wireless ADB upgrades in band (`CNXN` → `STLS` → TLS), `AUTH` is skipped inside TLS | A-engineer | consistent with AOSP `adb_wifi.cpp` — adopted | Task 2.1 rewritten |
-| Daemon dies with `SIGHUP` on session close unless detached | B-neon, B-hydrogen | our own empty `daemon.log` earlier that evening | Task 0.4, A/B test |
-| "No tap after the first pairing" is false on this phone | A-sceptic | `AdbKeyStore` forgets the authorisation each boot (repo + measurement) | goal rewritten: no computer, one tap per boot |
-| R8 breaks BouncyCastle; the release APK must be tested | B-neon, B-hydrogen, B-lite | standard practice | Task 1.2, Stage 3 |
-| mDNS needs `CHANGE_WIFI_MULTICAST_STATE` + `MulticastLock` | A-engineer | Android API requirement | Task 2.2b |
+| Exporter label carries the NUL, length 10 | A-protocol, B-neon, B-hydrogen | `tls_connection.cpp` `sizeof(kExportedKeyLabel)` | facts table, Stage 0 |
+| TLS 1.3 pinned; no 1.2 fallback | A-protocol, B-neon, B-hydrogen | `tls_connection.cpp` line 221 | Stage 0 |
+| **No BouncyCastle needed** — platform exporter from API 31 | A-engineer | Android API reference (`Added in API level 31`) + Conscrypt example | tech stack rewritten; 9.7 MB and the R8 problem gone |
+| Reuse the adb RSA key as the TLS identity, never a scratch EC key | A-engineer | `daemon/auth.cpp` compares cert keys with `adb_keys` | Task 1.1 |
+| Wireless ADB upgrades in band (`CNXN`→`STLS`), `AUTH` skipped | A-engineer | `adb_wifi.cpp` | Task 2.1 |
+| `PEER_INFO` reply must be type `0x01`; the key is `.pub` text, not X.509 | A-protocol | `DoExchangePeerInfo`, `adb_wifi.cpp` | facts table, Task 1.2 |
+| Self-consistency tests cannot gate the stage; need real vectors | A-protocol, A-sceptic | reasoning | Task 0.6 |
+| The promise "no tap ever" is false; test it first | A-sceptic | repo rows + measurement | Task 0.1, goal rewritten |
+| Two ports, both ephemeral; the pairing port dies after one success | A-protocol, A-engineer | `adb_wifi.cpp` + measured empty `service.adb.tls.port` | Task 2.3 |
+| Boot recovery and heartbeat were missing entirely | A-sceptic | — | Task 2.4 |
+| `FEATURE_TELEPHONY` is a feature string, not a permission | A-engineer | Android API | Task 2.3 gate |
+| Uninstall/clear-data wipes the key → the "Allow" dialog returns | A-sceptic | — | Task 2.2 |
+| Estimate: ~3 weeks to "restart, laptop off, one tap"; 1–2 weeks buys "pairs, arms, records with wireless debugging already on" | A-sceptic | — | stated here, not hidden |
 
-### Disputes, and how they were settled
+### Disputes still open
 
-- **Write it yourself vs take a library.** Both strong Gemini voices say do not maintain your own crypto stack: neon wants `adb-kt` as a dependency, hydrogen wants Shizuku. The owner rejected a second app, so Shizuku is out; dependency-vs-vendor stays open as Task 1.1 — the one decision that needs explicit consent.
-- **Where the risk really sits.** The sceptic argues the crypto is the likeliest part to work and the *promise* the likeliest to be false; the protocol auditor argues the reverse. Both are recorded, and the plan now gates the promise as hard as the handshake.
-- **Estimate.** The sceptic puts "reboot, laptop off, one tap" at ~3 weeks and 1–2 weeks at "pairs, arms, records with wireless debugging already on". The plan keeps the 1–2 week figure but states the second sentence as its price.
+- **Vendor vs dependency.** `adb-kt` as a Gradle dependency is the least code; vendoring keeps the repo self-contained and the licence visible. Both matter less now, because its TLS stack is no longer needed — only its SPAKE2/`PEER_INFO` logic is. Owner decision in Task 1.1.
+- **Shizuku.** Hydrogen's recommendation. Rejected by the owner: no second app on the phone.
 
-### Not settled by either panel
+### Not settled
 
-- Whether the phone can resolve its own `_adb-tls-connect._tcp` (Task 0.5 — a measurement, not an opinion).
-- Real APK growth (all numbers offered were guesses).
-- Whether the stored pairing survives adbd restarts (Task 0.4 and Stage 3 step 5 answer it).
+- Whether the phone resolves its own transport port (Task 0.4).
+- Whether pairing alone keeps the authorisation across a restart (Task 0.1 — the decisive test).
+- Real cost of the DER builder versus `bcpkix`.
+
+---
 
 ## Risks
 
 | Risk | Mitigation |
 |---|---|
-| BouncyCastle TLS handshake differs from BoringSSL's adbd expectations | Stage 0 spike proves it before any app change |
-| APK grows too much | R8 shrinking, `bctls` only (no `bcpkix`) |
-| Pairing port rotates; user must re-pair after „Forget devices" | Store the key; document the one-time step in the plan and in-app text |
-| Contract violation (dependency) | explicit consent task 1.1, decision recorded before edits |
-| Port dead-ends entirely | fallback = current behaviour (computer step per boot), documented in #20 |
-| The tap per boot is mistaken for a bug | the goal states it; the pairing dialog copy repeats it |
-| mDNS discovery silently fails on loopback | Task 0.5 decides; typed port is the documented path |
+| Conscrypt exporter behaves differently from BoringSSL | Task 0.2 proves it on the device before any UI work |
+| Silent fallback to the plaintext 5555 path | `transport=tls` logged and required in Stage 3 |
+| Pairing "succeeds", later sessions rejected | Task 0.3 negative tests with a foreign key |
+| Port rotates | Task 0.4 decides discovery; typed port is the documented path |
+| Contract violation | Task 1.1 lists every file and permission before any edit |
+| Size/behaviour regressions | unused `dadb` removed; replay test before the `LocalAdb` refactor |
+| Dead end | fallback = computer step per boot, already shipped in #20; the owner is told before, not after |
 
-## Explicitly out of scope
+## Out of scope
 
-- Root, Shizuku, any second app on the phone.
-- Auto-stop on call end (that is #13; the daemon owns call state).
-- Tablet parity: pairing stays phone-only (#15).
+- Root, Shizuku, a second app on the phone.
+- Auto-stop on call end (#13).
+- Tablet parity (#15).
+- Transcription without the laptop (Whisper stays on the desktop).
