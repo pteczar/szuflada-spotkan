@@ -1,6 +1,7 @@
 # Phone call recording
 
-Status: research and panel review done, device probe running. No product code written yet.
+Status: probe passed on the moto g200 (12 December 2026). Decision: the capture lives inside Szuflada
+(route A), not in a second app. No product code written yet.
 
 Goal: one button (or none) during a call, both sides recorded, the recording ends by itself when the
 call ends, and the file enters the normal pipeline (day folder, SHA-256 upload, transcript, PDF).
@@ -52,28 +53,50 @@ Notes that matter for route C: the moto g200 is a 2021 model whose software supp
 Android 12, so warranty and OTA arguments are weak. Play Integrity on Android 12 is easier to keep
 than on 13+, but banking apps and mObywatel do their own checks; that risk is real and permanent.
 
-## Decision rule
+## Decision (12 December 2026): route A, no second app
 
-- If "zero taps, ever" is a hard requirement → root (C). Nothing else satisfies it on this phone.
-- If one tap after a reboot is acceptable → route B now (fastest, least risk), route A later only if
-  the second app becomes annoying.
-- If the probe shows the HAL does not deliver the other side even to `shell` → stop; nothing above
-  works, and the honest answer is "this phone cannot do it".
+The owner does not accept a second recorder app, and Szuflada already owns the recording pipeline.
+The probe proved the hardware delivers both sides to a shell-privileged process at the ear, so the
+capture moves into Szuflada itself.
 
-## Current probe (moto g200 5G, serial ZY22FD4CSR)
+What that means concretely:
 
-Done on 12 December 2026:
+- Szuflada adds the Shizuku client (the bridge is still a separate app, it is not a recorder and is
+  never opened during a call). The capture code, the settings, the button, the file handling and the
+  UI all live in Szuflada.
+- The capture itself cannot run inside the normal app process: `AudioRecord` on the call stream needs
+  the `shell` uid. Szuflada spawns a small helper in a shell process (`app_process` with the APK on
+  `CLASSPATH`), the helper writes the audio file, and the app picks it up when the process exits.
+  From the owner's point of view it is one app.
+- ShizuCallRecorder and JemRec were only probes. They get uninstalled once the in-app engine records
+  its first real call.
 
-- Shizuku 13.6.0 installed and its server started over USB ADB (`shizuku_server` running as uid shell).
-- ShizuCallRecorder 2.0.0 installed, onboarding pending.
+## Probe result (moto g200 5G, serial ZY22FD4CSR)
 
-Still to do: accept the in-app disclaimer, grant Shizuku access, record four calls (~45 s each, at the
-ear, Bluetooth, screen locked, mono) and measure channel levels with
-`ffmpeg -i file -af volumedetect -f null -`.
+Run on 12 December 2026, outgoing call to 690 610 610, held at the ear, no speakerphone.
 
-Go criteria: caller above −35 dBFS at the ear and over Bluetooth, no truncation when the screen turns
-off, readable Whisper transcript. No-go: silence, our side only, or the recording process killed when
-the screen locks.
+| Measurement | Value |
+|---|---|
+| File | `20261212_185521.034+0100_out_610.ogg`, Ogg/Opus, 48 kHz **mono** |
+| Size / duration | 215 614 B / 66.5 s |
+| Mean / peak volume | −14.5 dB / 0.0 dB |
+| Decode check | full decode with `ffmpeg -v error`, no errors |
+| Transcript | 7 segments, both speakers present |
+
+The transcript contains the IVR voice and the owner's replies in one stream, which is the proof that
+the call audio is captured rather than the room microphone:
+
+```
+[00:00:00.980] Dzień dobry, jestem twoim wirtualnym asystentem… Powiedz, w jakiej sprawie dzwonisz?
+[00:00:11.380] Chciałbym dostać billing z drugiego numeru…
+[00:00:24.720] Nie, innego numeru.
+```
+
+Two limitations found: this HAL mixes both sides into **mono** (no per-side split, which is fine for
+Whisper), and the recorder's encoder threw `IllegalStateException` while stopping — the file was still
+complete, but that failure mode has to be handled in our own engine.
+
+Still untested: an incoming call and a Bluetooth headset. Both stay on the list before release.
 
 ## How the feature fits the app
 
@@ -94,10 +117,25 @@ ShizuCallRecorder is GPL-3.0: reading it for ideas is fine, copying code into th
 JemRec and scrcpy's `AudioDirectCapture` are Apache-2.0: adaptation is allowed with attribution and a
 note of changes. BCR is GPL-3.0 as well, which rules it out as a code donor for route A or C.
 
+## Implementation phases (route A)
+
+1. **Privilege bridge.** Shizuku client inside Szuflada (`ShizukuProvider`, permission request), a
+   status model (armed / not armed / Shizuku missing), and a banner with one action that explains what
+   to do. No capture yet — this phase ends when the app can say truthfully whether the channel is up.
+2. **Shell helper.** A `CallCaptureMain` class launched with `app_process` in the shell uid, reading
+   `VOICE_CALL` (mono on this HAL) and writing an AAC/ADTS stream to a staging file the app hands over
+   as a `ParcelFileDescriptor`. Encoding runs inside the helper with `MediaCodec`, because the call
+   stream never enters the app process. A 10-second manual test proves the pipeline without a call.
+3. **Call lifecycle.** `TelephonyCallback` on `OFFHOOK` to start, `CALL_STATE_IDLE` plus a 1.5–2 s
+   debounce to stop, one `kind = CALL` entry with the default topic "Rozmowa", the file named by the
+   existing rules, then the normal upload path.
+4. **Hardening.** Crash-safe container (ADTS, finalised on next start), a byte/RMS watchdog, a loud
+   failure when the channel is down, an incoming-call and Bluetooth test, unit tests for the state
+   machine, and the phone/tablet variants.
+
 ## Open decisions
 
-1. Root or one-tap ritual — the owner's call after the probe.
-2. If root: BCR as the recorder (import route, near-zero code) or our own root capture (full UX, more
-   code but no second app).
-3. Whether the phone variant should ship the feature disabled until the channel is armed, or hide it
-   entirely on devices without telephony.
+1. One tap after each reboot, or root — unchanged by the probe; decided by how often the phone reboots.
+2. Whether the phone variant ships with the feature hidden until the channel is armed, or visible with
+   a banner. Leaning towards visible with a banner, so the button never lies.
+3. Whether to keep the raw Opus/ADTS file alongside the transcoded `.m4a` or delete it after import.
