@@ -430,6 +430,15 @@ private fun AppRoot(
     onArmCall: () -> Unit = {}
 ) {
     val recording by RecordingRepository.state.collectAsStateWithLifecycle()
+    // Stan uzbrojenia zmienia się poza interfejsem (demon, restarty) — odświeżamy go co 3 s,
+    // bo statystyka pliku jest tania, a ikona nie może kłamać.
+    var callArmed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            callArmed = pl.teczar.szuflada.call.CallArmer.isArmed(activity)
+            kotlinx.coroutines.delay(3_000)
+        }
+    }
 
     LaunchedEffect(recording.error) {
         // Błąd mikrofonu wraca do szuflady z widocznym komunikatem.
@@ -457,7 +466,8 @@ private fun AppRoot(
                 onStartRecording = onRequestMic,
                 onStopRecording = onRecordStop,
                 onOpenRecording = { onNavigate(Screen.Recording) },
-                onArmCall = onArmCall
+                onArmCall = onArmCall,
+                callArmed = callArmed
             )
         }
         is Screen.AttachPdf -> {

@@ -94,6 +94,7 @@ fun LibraryScreen(
     onOpenTrash: () -> Unit = {},
     onAssignTxt: () -> Unit = {},
     onArmCall: (() -> Unit)? = null,
+    callArmed: Boolean = false,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onOpenRecording: () -> Unit,
@@ -172,10 +173,18 @@ fun LibraryScreen(
                         androidx.compose.ui.platform.LocalContext.current.packageManager
                             .hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY)
                     ) {
+                        // Ikona musi mówić prawdę: nasłuch na cały dzień nie może wyglądać
+                        // jak zwykły przycisk „nagraj”, bo wtedy nie wiadomo, czy uzbrojenie trwa.
                         IconButton(onClick = onArmCall) {
                             Icon(
-                                painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_call),
-                                contentDescription = "Nagraj rozmowę"
+                                painter = androidx.compose.ui.res.painterResource(
+                                    if (callArmed) pl.teczar.szuflada.R.drawable.ic_wave
+                                    else pl.teczar.szuflada.R.drawable.ic_call
+                                ),
+                                contentDescription = if (callArmed) "Zatrzymaj nagrywanie rozmów"
+                                else "Nagraj rozmowę",
+                                tint = if (callArmed) androidx.compose.material3.MaterialTheme.colorScheme.error
+                                else androidx.compose.material3.LocalContentColor.current
                             )
                         }
                     }

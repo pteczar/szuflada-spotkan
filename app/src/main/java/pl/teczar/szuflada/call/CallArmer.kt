@@ -84,6 +84,8 @@ object CallArmer {
             if (first.startsWith("ARMED")) {
                 val pid = first.removePrefix("ARMED").trim()
                 rememberArmed(context, directory)
+                // Bez tego jedynym dowodem uzbrojenia był komunikat, który znikał po kilku sekundach.
+                CallStatusNotifier.show(context, directory.absolutePath)
                 Log.i("Szuflada", "CALL arm: demon wystartował, sesja $sessionId pid=$pid")
                 Result.Armed(sessionId, directory.absolutePath)
             } else {
@@ -112,7 +114,12 @@ object CallArmer {
         if (wifiConnected(context)) {
             val failure = runCatching { adb.connectWireless() }.exceptionOrNull()
             if (failure == null) return
-            Log.w("Szuflada", "CALL arm: bezprzewodowo się nie udało (${failure.message}), próbuję 5555")
+            Log.w("Szuflada", "CALL arm: bezprzewodowo się nie udało (${failure.message})")
+            // Ścieżka 5555 to zwykły tekst na wszystkich interfejsach: w wydaniu jej nie ma.
+            // Zostaje w buildzie debugowalnym, żeby dało się odzyskać telefon po odwołaniu klucza.
+            if (!pl.teczar.szuflada.BuildConfig.DEBUG) throw failure
+        } else if (!pl.teczar.szuflada.BuildConfig.DEBUG) {
+            throw LocalAdb.Failure("Brak Wi-Fi. Debugowanie bezprzewodowe wymaga sieci — włącz Wi-Fi i spróbuj ponownie.")
         }
         adb.connect()
     }
@@ -183,6 +190,7 @@ object CallArmer {
             waited += 300
         }
         forgetArmed(context)
+        CallStatusNotifier.hide(context)
         val outcome = CallImporter.importPendingNow(context)
         if (outcome.imported > 0) {
             "Rozmowa zapisana w bibliotece."

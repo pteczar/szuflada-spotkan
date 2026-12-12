@@ -100,6 +100,11 @@
             android:name=".rec.RecordingStopReceiver"
             android:exported="false" />
 
+        <!-- Akcja Stop z trwałego powiadomienia o nagrywaniu. -->
+        <receiver
+            android:name=".call.CallStopReceiver"
+            android:exported="false" />
+
         <!-- Po restarcie telefon wyłącza debugowanie bezprzewodowe: sprzątamy znacznik i przypominamy. -->
         <receiver
             android:name=".call.BootReceiver"
