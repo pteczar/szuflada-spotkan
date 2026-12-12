@@ -69,17 +69,8 @@ class LocalAdb(
         return pair.private
     }
 
-    /** Publiczny klucz w formacie Androida: długość modułu, moduł, wykładnik. */
-    private fun publicBlob(key: RSAPrivateCrtKey): ByteArray {
-        val modulus = trim(key.modulus.toByteArray())
-        val exponent = trim(key.publicExponent.toByteArray())
-        val blob = ByteArrayOutputStream()
-        writeInt(blob, modulus.size)
-        blob.write(modulus)
-        writeInt(blob, exponent.size)
-        blob.write(exponent)
-        return blob.toByteArray()
-    }
+    /** Publiczny klucz w formacie `android_pubkey` (524 B) — patrz [AdbPubkey]. */
+    private fun publicBlob(key: RSAPrivateCrtKey): ByteArray = AdbPubkey.encode(key)
 
     private fun trim(value: ByteArray): ByteArray {
         var start = 0

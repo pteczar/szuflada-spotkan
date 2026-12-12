@@ -24,6 +24,17 @@ class SzufladaApp : Application(), Configuration.Provider {
             marker.delete()
             pl.teczar.szuflada.call.runCallSourceProbe(this)
         }
+        // Sondaż etapu 0: połączenie TLS z własnym adbd bez komputera. Do usunięcia po pomiarze.
+        val tlsMarker = java.io.File(getExternalFilesDir(null), "tls_probe")
+        if (tlsMarker.exists()) {
+            tlsMarker.delete()
+            pl.teczar.szuflada.call.TlsProbe.run(this)
+        }
+        val nsdMarker = java.io.File(getExternalFilesDir(null), "tls_discover")
+        if (nsdMarker.exists()) {
+            nsdMarker.delete()
+            pl.teczar.szuflada.call.NsdProbe.run(this)
+        }
     }
 
     override val workManagerConfiguration: Configuration
