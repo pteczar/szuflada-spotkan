@@ -13,3 +13,6 @@ release/*.apk
 release/*.apk.sha256
 *.aab
 desktop/watcher.log
+
+# Kotlin incremental state
+.kotlin/

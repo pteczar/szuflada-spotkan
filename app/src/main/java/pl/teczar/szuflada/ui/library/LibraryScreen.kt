@@ -93,6 +93,7 @@ fun LibraryScreen(
     onOpenSettings: () -> Unit,
     onOpenTrash: () -> Unit = {},
     onAssignTxt: () -> Unit = {},
+    onArmCall: (() -> Unit)? = null,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onOpenRecording: () -> Unit,
@@ -164,6 +165,19 @@ fun LibraryScreen(
                             Icons.Filled.DriveFileMove,
                             contentDescription = "Przypisz transkrypt TXT z Dysku"
                         )
+                    }
+                    // Uzbrajanie rozmów tylko tam, gdzie da się dzwonić: na czytniku nie ma
+                    // modem, więc przycisk byłby martwy.
+                    if (onArmCall != null &&
+                        androidx.compose.ui.platform.LocalContext.current.packageManager
+                            .hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY)
+                    ) {
+                        IconButton(onClick = onArmCall) {
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_call),
+                                contentDescription = "Nagraj rozmowę"
+                            )
+                        }
                     }
                     IconButton(onClick = onOpenTrash) {
                         Icon(

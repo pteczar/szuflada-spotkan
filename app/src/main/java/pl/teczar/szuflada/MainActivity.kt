@@ -28,7 +28,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.teczar.szuflada.data.PdfShareInbox
 import pl.teczar.szuflada.data.PdfShareProblem
@@ -178,6 +180,19 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestMic = { requestMicAndStart() },
                     onRecordStart = { startRecording() },
+                    onArmCall = {
+                        lifecycleScope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                pl.teczar.szuflada.call.CallArmer.arm(applicationContext)
+                            }
+                            libraryMessage = when (result) {
+                                is pl.teczar.szuflada.call.CallArmer.Result.Armed ->
+                                    "Nagrywanie rozmowy gotowe — dzwoń normalnie."
+                                is pl.teczar.szuflada.call.CallArmer.Result.Failed ->
+                                    result.message
+                            }
+                        }
+                    },
                     onRecordStop = {
                         val expected = RecordingRepository.lastCompletedMeetingId.value
                         RecordingRepository.stop(this)
@@ -406,7 +421,8 @@ private fun AppRoot(
     onOpenAssignTxt: () -> Unit,
     onRequestMic: () -> Unit,
     onRecordStart: () -> Unit,
-    onRecordStop: () -> Unit
+    onRecordStop: () -> Unit,
+    onArmCall: () -> Unit = {}
 ) {
     val recording by RecordingRepository.state.collectAsStateWithLifecycle()
 
@@ -435,7 +451,8 @@ private fun AppRoot(
                 onAssignTxt = onOpenAssignTxt,
                 onStartRecording = onRequestMic,
                 onStopRecording = onRecordStop,
-                onOpenRecording = { onNavigate(Screen.Recording) }
+                onOpenRecording = { onNavigate(Screen.Recording) },
+                onArmCall = onArmCall
             )
         }
         is Screen.AttachPdf -> {
