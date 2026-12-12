@@ -58,10 +58,24 @@ Szczegóły środowiska, podpisywania i instalacji na tablecie: `docs/ROZWOJ.md`
 | `docs/SYNCHRONIZACJA.md` | co jest lokalnie, co na Dysku, kiedy wpis znika z listy |
 | `docs/TRANSKRYPCJA.md` | pipeline na komputerze, modele, zmierzone czasy, pułapki z GPU |
 | `docs/ROZWOJ.md` | środowisko, build, podpisywanie, ADB, e-ink |
+| `docs/FEATURE-ROZMOWY.md` | plan nagrywania rozmów telefonicznych i granice platformy |
 | `docs/PLAN.md` | co dalej i dlaczego |
 | `docs/BRIEF.md` | wymagania produktowe (źródło prawdy) |
 | `docs/ODBIOR-E2E.md` | scenariusze odbioru A01–A16 |
 | `CONTRIBUTING.md` | jak pracujemy: issue, branch, PR, konwencje |
+
+## Wydania: dwie wersje, ten sam pakiet
+
+Od 1.10 aplikacja wychodzi w dwóch wariantach, żeby nie trzeba było zgadywać, co jest zainstalowane:
+
+| Wariant | Nazwa w launcherze | APK | Zakres |
+|---|---|---|---|
+| telefon | Szuflada · Telefon | `szuflada-telefon-<wersja>.apk` | spotkania i rozmowy telefoniczne |
+| tablet | Szuflada · Tablet | `szuflada-tablet-<wersja>.apk` | spotkania, bez telefonii |
+
+Oba mają to samo `applicationId` (`pl.teczar.szuflada`) i ten sam klucz podpisu, bo klient OAuth
+jest z nimi związany. Różnią się nazwą, uprawnieniem `READ_PHONE_STATE` (tylko telefon) i flagą
+`FEATURE_TELEPHONY`. Nagrywanie rozmów opisuje `docs/FEATURE-ROZMOWY.md`.
 
 ## Zasady, których nie łamiemy
 
