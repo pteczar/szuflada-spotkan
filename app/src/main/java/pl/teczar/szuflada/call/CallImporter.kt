@@ -118,7 +118,15 @@ internal object CallImporter {
     private suspend fun importSession(context: Context, dir: File): SessionResult {
         val pcm = File(dir, "audio.pcm").takeIf { it.isFile && it.length() > 0L }
         val wav = File(dir, "audio.wav").takeIf { it.isFile && it.length() > 0L }
-        val source = pcm ?: wav ?: return SessionResult.Failed("brak pliku audio")
+        val source = pcm ?: wav ?: run {
+            // Katalog bez audio to pozostałość po nieudanym uzbrojeniu — po godzinie nie ma czego
+            // ratować, a bez sprzątania każdy raport importu kończy się licznikiem błędów.
+            if (isEmptySessionJunk(dir)) {
+                dir.deleteRecursively()
+                return SessionResult.Skipped
+            }
+            return SessionResult.Failed("brak pliku audio")
+        }
         val sidecar = readSidecar(File(dir, "call.json"))
         // Demon zapisuje SOURCE <numer> przy starcie; to jedyny ślad, czy nagranie ma obie strony.
         val captureSource = readCaptureSource(File(dir, "daemon.log"))
@@ -302,6 +310,16 @@ internal object CallImporter {
      * Źródło audio z logu demona (`SOURCE 4 rate=48000 ch=1`). VOICE_CALL = 4 znaczy obie strony;
      * MIC = 1 czy CAMCORDER = 5 znaczą nagranie jednostronne i interfejs musi to pokazać.
      */
+    /**
+     * Czy katalog sesji to śmieć po nieudanym uzbrojeniu: brak jakiegokolwiek audio i cisza
+     * w plikach od ponad godziny. Świeży katalog zostawiamy, bo demon może właśnie startować.
+     */
+    internal fun isEmptySessionJunk(dir: File, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (File(dir, "audio.pcm").isFile || File(dir, "audio.wav").isFile) return false
+        val newest = dir.listFiles()?.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
+        return nowMs - newest > 60L * 60L * 1000L
+    }
+
     internal fun readCaptureSource(log: File): Int? = runCatching {
         if (!log.isFile) return null
         Regex("""SOURCE (\d+)""").find(log.readText())?.groupValues?.get(1)?.toIntOrNull()

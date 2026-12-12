@@ -132,3 +132,22 @@ are fixed and measured, the rest are queued with reasons.
 | `BOOT_COMPLETED` receiver that closes the last session and shows the deep-link banner | Task 3 of this plan, not started |
 | Disable the 5555 fallback in release, pin the adbd certificate | the fallback keeps the current build usable; it goes away with the acceptance run |
 | Mark `mic`-sourced sessions as DEGRADED and split long windows | changes what an entry means in the library — a product decision, not a bug fix |
+
+## Stage 2 — what shipped after the review (12–13 December 2026)
+
+Everything below was measured on the Motorola `ZY22FD4CSR`, release build, with the phone on
+`wlan0 192.168.100.138` and wireless debugging enabled by hand.
+
+| Item from the review | What is in the build now | Measurement |
+|---|---|---|
+| Revoke / rotate | Settings → “Nagrywanie rozmów” shows the key fingerprint (SHA-256 of the 524-byte `android_pubkey` blob) and a “Odwołaj dostęp powłoki” action that stops the daemon, deletes `id_rsa.pk8`/`.pub` and clears the armed marker. The revocation text says the phone still remembers the old print and that the new key needs a tap on “Zezwól” with a cable at hand. | Fingerprint on screen matched the probe log (`F4:FE:FB:9F:…`). The revoke action was **not** pressed on the live device: it cuts the only working path until a new key is authorized. |
+| Persisted armed notification with Stop | `CallStatusNotifier`: “Szuflada nagrywa rozmowy · nasłuchuje od HH:MM”, ongoing, Stop action writes `audio.stop` and hides the notification. The receiver works with a dead app process. Re-posted on app start while armed. | `dumpsys notification` shows the record with `actions=1`; Stop stopped the daemon and the import produced one entry. |
+| Do Not Disturb | Channel is `IMPORTANCE_DEFAULT` (silent channels are hidden under DND — measured `mIntercept=true`, `mSuppressedVisualEffects=511`). With the owner's policy access granted, the channel sets `setBypassDnd(true)`. | After the grant: `mBypassDnd=true`, `mIntercept=false`, `mSuppressedVisualEffects=0` with Bedtime mode still on. |
+| `BOOT_COMPLETED` | `BootReceiver` clears the armed marker after a reboot (the shell daemon cannot survive it) and posts one deep-link notification to the developer options when wireless debugging is off. | Logic only; a clean “reboot → one tap” run is still to do. |
+| No plaintext transport in release | `CallArmer.connect` throws the wireless failure in non-debuggable builds instead of falling back to `5555`; without Wi-Fi it refuses with a Polish message. | Release build; arming still uses `transport=tls`. |
+| `mic` means DEGRADED | The daemon's `SOURCE <n>` line is parsed at import and stored as `meeting.captureSource` (Room v5). The library row shows “Jedna strona — z mikrofonu” for any source other than `VOICE_CALL`. | This phone grants `SOURCE 4` (`VOICE_CALL`, both sides). A synthetic session with `SOURCE 1` produced the warning chip end to end. |
+| Probe scaffolding | `TlsProbe`, `NsdProbe`, `PortScanProbe`, `CallSourceProbe` and their marker branches are gone from the APK. | Release build contains no code path triggered by a file in shared storage. |
+| Junk sessions | A session directory with no audio older than an hour is deleted at import instead of being counted as a failure forever. | Eleven leftover directories were removed; the new rule drops a recreated one on the next start with no error line. |
+
+Still open: certificate pinning for adbd, “refuse to arm in debuggable builds”, and the degraded
+split of long recordings.

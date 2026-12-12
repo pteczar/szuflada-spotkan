@@ -37,6 +37,32 @@ class CaptureSourceTest {
     }
 
     @Test
+    fun `empty session older than an hour is junk`() {
+        val dir = tmp.newFolder("20261212_221752")
+        File(dir, "audio.stop").writeText("")
+        val old = System.currentTimeMillis() - 2L * 60 * 60 * 1000
+        dir.setLastModified(old)
+        File(dir, "audio.stop").setLastModified(old)
+        assertEquals(true, CallImporter.isEmptySessionJunk(dir))
+    }
+
+    @Test
+    fun `fresh empty session is left alone`() {
+        val dir = tmp.newFolder("20261213_000100")
+        File(dir, "daemon.log").writeText("READY")
+        assertEquals(false, CallImporter.isEmptySessionJunk(dir))
+    }
+
+    @Test
+    fun `session with audio is never junk`() {
+        val dir = tmp.newFolder("20261213_000200")
+        File(dir, "audio.pcm").writeBytes(ByteArray(16))
+        val old = System.currentTimeMillis() - 5L * 60 * 60 * 1000
+        dir.setLastModified(old)
+        assertEquals(false, CallImporter.isEmptySessionJunk(dir))
+    }
+
+    @Test
     fun `missing log gives nothing`() {
         assertNull(CallImporter.readCaptureSource(File(tmp.root, "nie-ma.log")))
     }
