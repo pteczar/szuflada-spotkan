@@ -815,7 +815,12 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
                             updatedAt = now,
                             baseName = base,
                             dayFolderId = day.id,
-                            summaryFileId = null
+                            summaryFileId = null,
+                            // Rodzaj jedzie w `appProperties` pliku: brak wartości = spotkanie,
+                            // żeby nagrania sprzed tej wersji nie stały się rozmowami.
+                            kind = pair.audio.appProperties["kind"]
+                                ?.takeIf { it == pl.teczar.szuflada.data.MeetingKind.CALL.name }
+                                ?: pl.teczar.szuflada.data.MeetingKind.MEETING.name
                         )
                     )
                     linkImported(id, pair.audio, FileRole.AUDIO, day.id, now)

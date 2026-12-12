@@ -56,6 +56,17 @@ because it touches no product code.
 4. Acceptance = the 0B table in `CALL-CAPTURE-TEST-PLAN.md`, plus the end-to-end test: arm in the app,
    receive a call, talk, hang up, entry appears — with the laptop switched off.
 
+## Two devices, one code base
+
+The BOOX has no modem, so nothing telephone-specific may exist there: no daemon, no pairing screen, no
+channel state, no telephony permission. Those live in the phone build only (issue #15 turns the single
+APK of today into `Szuflada · Telefon` and `Szuflada · Tablet`).
+
+The recordings themselves are a different matter. Decision (owner, 12 December 2026): **a call entry is
+visible on the tablet exactly like on the phone, with the „Rozmowa" chip** — it is ordinary audio on
+Drive, the tablet can play it and transcribe it. What must never appear on the tablet is the ability to
+arm or manage call capture.
+
 ## What is deliberately not in either phase
 
 Incoming calls and Bluetooth are tested in 1.11, after the capture path is proven on outgoing calls.

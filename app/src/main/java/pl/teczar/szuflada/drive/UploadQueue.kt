@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import pl.teczar.szuflada.data.FileRole
 import pl.teczar.szuflada.data.MeetingFileEntity
+import pl.teczar.szuflada.data.MeetingKind
 import pl.teczar.szuflada.data.NameMode
 import pl.teczar.szuflada.data.OperationEntity
 import pl.teczar.szuflada.data.Settings
@@ -574,6 +575,10 @@ class UploadQueue(
         mimeType: String,
         parentId: String
     ): Outcome? {
+        val kind = operation.meetingId
+            ?.let { runCatching { db.meetingDao().byId(it) }.getOrNull() }
+            ?.kind
+            ?: MeetingKind.MEETING.name
         val metadata = JSONObject()
             .put("id", fileId)
             .put("name", displayName)
@@ -587,6 +592,8 @@ class UploadQueue(
                     .put("mid", operation.meetingId ?: "")
                     .put("role", payload.strOrNull("role") ?: "")
                     .put("rev", "1")
+                    // Rodzaj wpisu jedzie razem z plikiem; brak = spotkanie (stare nagrania).
+                    .put("kind", kind)
             )
         val total = localFile.length()
         var session = payload.strOrNull("sessionUri")

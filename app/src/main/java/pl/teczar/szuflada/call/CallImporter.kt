@@ -15,6 +15,7 @@ import pl.teczar.szuflada.data.MeetingKind
 import pl.teczar.szuflada.data.NameMode
 import pl.teczar.szuflada.data.ServiceLocator
 import pl.teczar.szuflada.data.TopicMode
+import pl.teczar.szuflada.drive.DriveSyncScheduler
 import pl.teczar.szuflada.rec.RecordingMeta
 import pl.teczar.szuflada.rec.RecordingMuxer
 import java.io.File
@@ -257,6 +258,14 @@ internal object CallImporter {
                         )
                     )
                 }
+            }
+
+            // Wpis istnieje — teraz kolejkujemy wysyłkę, tak samo jak po nagraniu spotkania.
+            if (audioPath != null) {
+                runCatching {
+                    ServiceLocator.drive.queue.enqueueAudioUpload(meetingId, audioPath)
+                    DriveSyncScheduler.syncNow(context)
+                }.onFailure { Log.w("Szuflada", "Rozmowa $meetingId: nie udało się zakolejkować wysyłki", it) }
             }
             true
         } catch (t: Throwable) {
