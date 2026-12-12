@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import pl.teczar.szuflada.data.ServiceLocator
 import pl.teczar.szuflada.call.CallKeys
+import pl.teczar.szuflada.call.CallStatusNotifier
 import pl.teczar.szuflada.drive.AuthState
 
 data class SettingsUiState(
@@ -21,7 +22,8 @@ data class SettingsUiState(
     val needsReconnect: Boolean = false,
     val reason: String? = null,
     val callKeyFingerprint: String? = null,
-    val callRevokedMessage: String? = null
+    val callRevokedMessage: String? = null,
+    val dndAccess: Boolean = false
 )
 
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
@@ -35,7 +37,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             email = settings.accountEmail,
             folderName = settings.rootFolderName,
             notesExportName = settings.notesExportFolderName ?: settings.notesExportFolderId,
-            callKeyFingerprint = CallKeys.fingerprint(getApplication())
+            callKeyFingerprint = CallKeys.fingerprint(getApplication()),
+            dndAccess = CallStatusNotifier.dndAccessGranted(getApplication())
         )
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -55,6 +58,17 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openDeveloperSettings(activity: Activity) {
         runCatching { activity.startActivity(CallKeys.developerSettingsIntent()) }
+    }
+
+    /** Pyta system o zgodę na widoczność powiadomienia przy „Nie przeszkadzaj”. */
+    fun requestDndAccess(activity: Activity) {
+        CallStatusNotifier.requestDndAccess(activity)
+    }
+
+    /** Wołane po powrocie na ekran: zgoda mogła zostać właśnie udzielona. */
+    fun refreshDndAccess() {
+        CallStatusNotifier.refreshChannel(getApplication())
+        _state.value = _state.value.copy(dndAccess = CallStatusNotifier.dndAccessGranted(getApplication()))
     }
 
     init {

@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import pl.teczar.szuflada.R
 import java.text.SimpleDateFormat
@@ -28,16 +29,40 @@ object CallStatusNotifier {
 
     fun show(context: Context, directory: String) {
         val manager = manager(context) ?: return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "Trwające nagrywanie rozmów",
-                // DEFAULT, nie LOW: przy włączonym „Nie przeszkadzaj” Android ukrywa powiadomienia
-                // ciche, a wtedy nie widać ani stanu nagrywania, ani akcji Stop (zmierzone 12 grudnia).
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Widać tu, od kiedy Szuflada nasłuchuje rozmów" }
-        )
+        manager.createNotificationChannel(channel(context))
         manager.notify(NOTIFICATION_ID, build(context, directory))
+    }
+
+    /**
+     * Kanał stanu nagrywania. `IMPORTANCE_DEFAULT`, bo ciche powiadomienia Android ukrywa przy
+     * włączonym „Nie przeszkadzaj" (zmierzone: `mIntercept=true`). Dodatkowo, gdy właściciel da
+     * dostęp do polityki DND, kanał przechodzi przez ten tryb — wtedy widać stan nagrywania
+     * także w nocy.
+     */
+    private fun channel(context: Context): NotificationChannel =
+        NotificationChannel(CHANNEL_ID, "Trwające nagrywanie rozmów", NotificationManager.IMPORTANCE_DEFAULT)
+            .apply {
+                description = "Widać tu, od kiedy Szuflada nasłuchuje rozmów"
+                setBypassDnd(dndAccessGranted(context))
+            }
+
+    /** Czy aplikacja ma dostęp do polityki „Nie przeszkadzaj". */
+    fun dndAccessGranted(context: Context): Boolean =
+        runCatching { manager(context)?.isNotificationPolicyAccessGranted == true }.getOrDefault(false)
+
+    /** Systemowy ekran zgody na dostęp do DND — trzeba go pokazać, bo inaczej bypass się nie włączy. */
+    fun requestDndAccess(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /** Po powrocie ze zgody kanał trzeba odświeżyć, żeby bypass zadziałał od razu. */
+    fun refreshChannel(context: Context) {
+        runCatching { manager(context)?.createNotificationChannel(channel(context)) }
     }
 
     fun hide(context: Context) {

@@ -56,7 +56,7 @@ fun SettingsScreen(
     val context = LocalContext.current
 
     // Po powrocie z przeglądarki folderów nazwa biblioteki musi być aktualna.
-    LaunchedEffect(Unit) { vm.refresh() }
+    LaunchedEffect(Unit) { vm.refresh(); vm.refreshDndAccess() }
 
     Scaffold(
         containerColor = SzufladaColors.Surface,
@@ -161,6 +161,14 @@ fun SettingsScreen(
                 { (context as? Activity)?.let { vm.openDeveloperSettings(it) } }
             )
             state.callRevokedMessage?.let { MetaText(it) }
+            MetaText(
+                if (state.dndAccess) "Powiadomienie o nagrywaniu jest widoczne także przy „Nie przeszkadzaj”."
+                else "Przy włączonym „Nie przeszkadzaj” system ukrywa powiadomienie o nagrywaniu."
+            )
+            SecondaryAction(
+                if (state.dndAccess) "Odśwież zgodę na Nie przeszkadzaj" else "Pokaż przy Nie przeszkadzaj",
+                { (context as? Activity)?.let { vm.requestDndAccess(it) } }
+            )
 
             DividerSoft()
             Text("Uprawnienia", style = MaterialTheme.typography.titleMedium)
