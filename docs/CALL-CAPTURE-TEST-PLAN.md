@@ -26,7 +26,7 @@ pairing code.
 | # | Check | Pass | Stop if |
 |---|---|---|---|
 | 0A.1 | `AudioRecord` with `VOICE_CALL` from the shell uid during a call | non-zero samples, readable transcript | silence, or our side only |
-| 0A.2 | 10 s clip, then `kill -9` mid-write | the file decodes fully (`ffmpeg -v error -i f -f null -`) | truncation with ADTS/Ogg |
+| 0A.2 | 10 s clip, then `kill -9` mid-write | `ffmpeg -v error -i f -f null -` exits 0, at most 2 s of audio lost | more than 2 s lost, or a container that needs its footer (`.m4a` without `moov`) |
 | 0A.3 | Daemon life: dialer in front, screen off, cable unplugged, `dumpsys deviceidle force-idle` | heartbeat gap ≤40 s, process alive | killed in any of those states |
 | 0A.4 | File duration vs call duration | within 3 s | ends of calls missing |
 
@@ -36,7 +36,7 @@ pairing code.
 |---|---|---|---|
 | 0B.1 | App pairs with the phone's own Wireless debugging over `127.0.0.1`, port discovered via mDNS `_adb-tls-pairing._tcp` | a session opens with the six-digit code | a correct code is rejected twice, or the handshake eats more than two days |
 | 0B.2 | `id` over that session | `uid=2000(shell) gid=2000` | any `u0_aNN` uid |
-| 0B.3 | Reboot with autostart allowed and Wi-Fi on | daemon back by itself, time measured | never returns |
+| 0B.3 | Reboot with autostart allowed and Wi-Fi on | daemon back within 60 s; on Android 12 the system may still show one "Zezwól" dialog on the network, which counts as acceptable (one tap, not a pairing code) | a fresh pairing code is demanded, or the daemon never returns |
 
 If 0A fails, the feature is dead on this phone: fall back to root (same daemon, run as root) because
 Shizuku is not acceptable to the owner. If 0A passes and 0B fails, the same root fallback applies, or
@@ -77,8 +77,15 @@ real call, because a `.m4a` without its `moov` atom is unreadable and only a rea
   entry says so; the reverse (call in progress, meeting button tapped) disables the meeting button with
   a reason. Two simultaneous recorders ruin both files, and the test for this belongs in the state
   machine, not in a manual checklist.
-- Manual regression on the meeting path: A02, A03, A08, A09, A10 — call files in the day folder must
-  not be picked up as "similar" by the transcript auto-link.
+- Manual regression on the meeting path: A02, A03, A08, A09, A10, A16 on both devices — call files in the
+  day folder must not be picked up as "similar" by the transcript auto-link (`LibraryScanner` /
+  `TxtDuplicates` compare files by minute; a CALL file in the same minute would block a meeting's TXT
+  pairing, so the scanner filters on `kind` before comparing).
+- The meeting engine aborts on audio-focus loss and on `MODE_IN_CALL` (that is what A03 checks). Those two
+  guards must be disabled **only** on the CALL branch: leave them on for meetings, or a call in progress
+  will silently kill the meeting recorder.
+- `MigrationTestHelper` needs `room.schemaLocation` added to the KSP arguments, otherwise the 3 → 4
+  migration cannot be tested at all.
 - The new service exports nothing; no new component may be reachable from other apps.
 
 ## Rollout
@@ -98,8 +105,9 @@ real call, because a `.m4a` without its `moov` atom is unreadable and only a rea
 
 ## Week-one monitoring
 
-- `adb logcat -d | grep 'Szuflada: REC'` for `call.*` events: arm, start, stop, bytes, duration.
-- Daily, from the PC: compare `content query --uri content://call_log/calls --projection date:duration:number`
+- `adb logcat -d | grep 'Szuflada: REC'` for `call.*` events: arm, start, stop, `dur_ms`, `call_ms`,
+  `bytes`, `rms_db`, `quality`. The daemon logs both durations, so a short file is visible without a PC.
+- Daily, from the PC: compare `content query --uri content://call_log/calls --projection date:duration:type`
   against the CALL files of the day. A difference over 2 s, or a call with no file, is the alarm.
 - Alert when a CALL file is under 50% of the call duration; the daemon knows both numbers.
 - Weekly checks: battery whitelist still present, daemon alive after each reboot, wireless debugging
@@ -115,6 +123,7 @@ real call, because a `.m4a` without its `moov` atom is unreadable and only a rea
 Disable the feature when any of these happens in the first week:
 
 - two of five calls produce no file or a file under 50% of the call,
+- two of five calls are one-sided (only our voice) although the state says ARMED,
 - the daemon does not return after a reboot despite autostart and Wi-Fi,
 - pairing needs more than one tap after a reboot.
 
