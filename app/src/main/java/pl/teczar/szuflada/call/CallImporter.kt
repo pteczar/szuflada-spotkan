@@ -120,6 +120,8 @@ internal object CallImporter {
         val wav = File(dir, "audio.wav").takeIf { it.isFile && it.length() > 0L }
         val source = pcm ?: wav ?: return SessionResult.Failed("brak pliku audio")
         val sidecar = readSidecar(File(dir, "call.json"))
+        // Demon zapisuje SOURCE <numer> przy starcie; to jedyny ślad, czy nagranie ma obie strony.
+        val captureSource = readCaptureSource(File(dir, "daemon.log"))
 
         val meetingId = meetingIdFor(dir.name)
         val db = ServiceLocator.db
@@ -177,7 +179,9 @@ internal object CallImporter {
         val muxed = RecordingMuxer.mux(context, meetingId, meta, journal)
         if (!muxed.ok) return SessionResult.Failed(muxed.error ?: "muxowanie nie powiodło się")
 
-        val saved = persist(context, meetingId, meta, muxed.path, muxed.sizeBytes, muxed.durationMs, peak <= 0)
+        val saved = persist(
+            context, meetingId, meta, muxed.path, muxed.sizeBytes, muxed.durationMs, peak <= 0, captureSource
+        )
         if (!saved) return SessionResult.Failed("zapis wpisu nie powiódł się")
 
         journal.delete()
@@ -192,7 +196,8 @@ internal object CallImporter {
         audioPath: String?,
         sizeBytes: Long,
         durationMs: Long,
-        silent: Boolean
+        silent: Boolean,
+        captureSource: Int?
     ): Boolean {
         return try {
             val db = ServiceLocator.db
@@ -233,7 +238,8 @@ internal object CallImporter {
                             baseName = null,
                             dayFolderId = null,
                             summaryFileId = null,
-                            kind = MeetingKind.CALL.name
+                            kind = MeetingKind.CALL.name,
+                            captureSource = captureSource
                         )
                     )
                 } else {
@@ -243,6 +249,7 @@ internal object CallImporter {
                             endUtcMs = endUtcMs,
                             kind = MeetingKind.CALL.name,
                             interrupted = existing.interrupted || silent,
+                            captureSource = captureSource ?: existing.captureSource,
                             updatedAt = now
                         )
                     )
@@ -290,6 +297,15 @@ internal object CallImporter {
 
     private fun sanitize(name: String): String =
         name.trim().replace(Regex("[^A-Za-z0-9._-]"), "-").ifBlank { "sesja" }
+
+    /**
+     * Źródło audio z logu demona (`SOURCE 4 rate=48000 ch=1`). VOICE_CALL = 4 znaczy obie strony;
+     * MIC = 1 czy CAMCORDER = 5 znaczą nagranie jednostronne i interfejs musi to pokazać.
+     */
+    internal fun readCaptureSource(log: File): Int? = runCatching {
+        if (!log.isFile) return null
+        Regex("""SOURCE (\d+)""").find(log.readText())?.groupValues?.get(1)?.toIntOrNull()
+    }.getOrNull()
 
     private fun readSidecar(file: File): JSONObject? = runCatching {
         if (!file.isFile) null else JSONObject(file.readText(Charsets.UTF_8))

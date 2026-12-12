@@ -510,6 +510,14 @@ private fun MeetingRowItem(
                         icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_call)
                     )
                 }
+                // Nagranie z mikrofonu zamiast strumienia rozmowy ma tylko jedną stronę.
+                // Interfejs musi to powiedzieć, bo plik wygląda zupełnie normalnie.
+                val source = row.meeting.captureSource
+                if (isCall && source != null &&
+                    source != android.media.MediaRecorder.AudioSource.VOICE_CALL
+                ) {
+                    StatusChip("Jedna strona — z mikrofonu", ChipTone.WARN)
+                }
                 if (row.interrupted) {
                     // Cisza w pliku rozmowy znaczy „nic nie przechwycono” — nie ma czego odsłuchiwać.
                     StatusChip(if (isCall) "Nie nagrano" else "Nagranie przerwane", ChipTone.WARN)

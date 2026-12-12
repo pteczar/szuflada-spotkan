@@ -54,7 +54,13 @@ data class MeetingEntity(
      * nagrany przed tą wersją — czytamy jako MEETING, żeby stare nagrania zostały spotkaniami.
      */
     @ColumnInfo(defaultValue = "MEETING")
-    val kind: String = MeetingKind.MEETING.name
+    val kind: String = MeetingKind.MEETING.name,
+    /**
+     * Źródło dźwięku z `MediaRecorder.AudioSource`, z którego demon naprawdę nagrał.
+     * VOICE_CALL (4) to obie strony; MIC (1) czy CAMCORDER (5) znaczą, że słychać głównie
+     * osobę nagrywającą — nie zgadujemy tego, tylko czytamy z `daemon.log`.
+     */
+    val captureSource: Int? = null
 )
 
 enum class FileRole { AUDIO, TXT, PDF, SUMMARY }
