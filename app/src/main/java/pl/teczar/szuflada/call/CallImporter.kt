@@ -316,6 +316,9 @@ internal object CallImporter {
      */
     internal fun isEmptySessionJunk(dir: File, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (File(dir, "audio.pcm").isFile || File(dir, "audio.wav").isFile) return false
+        // Bez znacznika stopu nie wiemy, czy sesja się skończyła: uzbrojony demon trzyma katalog
+        // otwarty, a plik audio powstaje dopiero przy pierwszym dźwięku — mógłby jeszcze nagrać.
+        if (!File(dir, "audio.stop").isFile) return false
         val newest = dir.listFiles()?.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
         return nowMs - newest > 60L * 60L * 1000L
     }

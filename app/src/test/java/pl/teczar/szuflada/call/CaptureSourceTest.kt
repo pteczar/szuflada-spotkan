@@ -54,6 +54,16 @@ class CaptureSourceTest {
     }
 
     @Test
+    fun `session without a stop marker is left alone`() {
+        val dir = tmp.newFolder("20261213_010000")
+        File(dir, "daemon.log").writeText("READY /x/audio.pcm")
+        val old = System.currentTimeMillis() - 3L * 60 * 60 * 1000
+        dir.setLastModified(old)
+        File(dir, "daemon.log").setLastModified(old)
+        assertEquals(false, CallImporter.isEmptySessionJunk(dir))
+    }
+
+    @Test
     fun `session with audio is never junk`() {
         val dir = tmp.newFolder("20261213_000200")
         File(dir, "audio.pcm").writeBytes(ByteArray(16))

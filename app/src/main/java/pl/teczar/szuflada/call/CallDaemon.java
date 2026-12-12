@@ -97,11 +97,13 @@ public final class CallDaemon {
         }
 
         long startedAt = System.currentTimeMillis();
+        long firstAudioAt = 0L;
         long bytes = 0;
         int peak = 0;
         byte[] buf = new byte[bufSize];
         String pcmPath = base + ".pcm";
-        try (OutputStream out = new FileOutputStream(pcmPath)) {
+        OutputStream out = null;
+        try {
             record.startRecording();
             System.out.println("READY " + pcmPath + " state=" + record.getState()
                     + " rec=" + record.getRecordingState() + " minBuf=" + minBuf
@@ -132,36 +134,31 @@ public final class CallDaemon {
                     } catch (InterruptedException ie) {
                         break;
                     }
-                    if (System.currentTimeMillis() >= nextTick) {
-                        System.out.println("TICK bytes=" + bytes + " ms=" + (bytes / (SAMPLE_RATE * 2L) * 1000L)
-                                + " peak=" + peak + " window=" + windowPeak + " at=" + now());
-                        long nowMs = System.currentTimeMillis();
-                        if (windowPeak >= CallSilenceRule.PEAK_THRESHOLD) {
-                            sawAudio = true;
-                            silentSince = 0L;
-                        } else if (sawAudio && silentSince == 0L) {
-                            silentSince = nowMs;
-                        }
-                        windowPeak = 0;
-                        if (CallSilenceRule.isCallOver(sawAudio, silentSince == 0L ? 0L : nowMs - silentSince)) {
-                            System.out.println("AUTO_STOP silenceMs=" + (nowMs - silentSince) + " at=" + now());
-                            new FileOutputStream(stop).close();
-                            break;
-                        }
-                        nextTick = nowMs + 5000;
+                } else {
+                    int bufPeak = 0;
+                    for (int i = 0; i + 1 < read; i += 2) {
+                        int v = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
+                        int a = Math.abs(v);
+                        if (a > peak) peak = a;
+                        if (a > windowPeak) windowPeak = a;
+                        if (a > bufPeak) bufPeak = a;
                     }
-                    continue;
+                    // Plik powstaje przy pierwszym dźwięku. Uzbrojenie na cały dzień nie może
+                    // zapisywać godzin ciszy (96 kB/s = 8 GB na dobę) ani zaczynać się od zera:
+                    // nagranie ma zaczynać się tam, gdzie zaczyna się rozmowa.
+                    if (out == null && bufPeak >= CallSilenceRule.PEAK_THRESHOLD) {
+                        out = new FileOutputStream(pcmPath);
+                        firstAudioAt = System.currentTimeMillis() - (read / (SAMPLE_RATE * 2L)) * 1000L;
+                        startedAt = firstAudioAt;
+                        System.out.println("AUDIO_START bufPeak=" + bufPeak + " at=" + now());
+                    }
+                    if (out != null) {
+                        out.write(buf, 0, read);
+                        bytes += read;
+                    }
                 }
-                out.write(buf, 0, read);
-                for (int i = 0; i + 1 < read; i += 2) {
-                    int v = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
-                    int a = Math.abs(v);
-                    if (a > peak) peak = a;
-                    if (a > windowPeak) windowPeak = a;
-                }
-                bytes += read;
                 if (System.currentTimeMillis() >= nextTick) {
-                    out.flush();
+                    if (out != null) out.flush();
                     System.out.println("TICK bytes=" + bytes + " ms=" + (bytes / (SAMPLE_RATE * 2L) * 1000L)
                             + " peak=" + peak + " window=" + windowPeak + " at=" + now());
                     long nowMs = System.currentTimeMillis();
@@ -174,7 +171,6 @@ public final class CallDaemon {
                     windowPeak = 0;
                     if (CallSilenceRule.isCallOver(sawAudio, silentSince == 0L ? 0L : nowMs - silentSince)) {
                         System.out.println("AUTO_STOP silenceMs=" + (nowMs - silentSince) + " at=" + now());
-                        out.flush();
                         new FileOutputStream(stop).close();
                         break;
                     }
@@ -185,11 +181,17 @@ public final class CallDaemon {
         } catch (IOException e) {
             System.out.println("IO_ERROR " + e);
         } finally {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (IOException ignored) {
+                }
+            }
             record.release();
         }
 
         long endedAt = System.currentTimeMillis();
-        int written = wrapWav(pcmPath, base + ".wav");
+        int written = new File(pcmPath).isFile() ? wrapWav(pcmPath, base + ".wav") : 0;
         writeSidecar(base + ".json", startedAt, endedAt, bytes, peak, written);
         System.out.println("DONE bytes=" + bytes + " wav=" + written
                 + " wall_ms=" + (endedAt - startedAt));
