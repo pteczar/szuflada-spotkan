@@ -45,35 +45,53 @@ object CallArmer {
             Log.i("Szuflada", "CALL arm: transport=${adb.transport}")
             // Poprzedni demon trzymałby źródło nagrywania i `ps` pokazywałby jego, nie nowego —
             // dlatego najpierw kończymy stary proces, potem startujemy własny.
+            // Stary demon musi naprawdę zniknąć, zanim wstanie nowy: przy wielogodzinnym nagraniu
+            // domknięcie WAV trwa dziesiątki sekund i `pidof` zwracałby stary pid, czyli fałszywe
+            // „uzbrojone". Najpierw łagodnie, potem twardo.
             adb.shell("kill \$(pidof $DAEMON_NAME) 2>/dev/null; true")
-            Thread.sleep(900)
+            for (attempt in 1..20) {
+                val alive = adb.shell("pidof $DAEMON_NAME").trim()
+                if (alive.isEmpty()) break
+                if (attempt == 20) adb.shell("kill -9 \$(pidof $DAEMON_NAME) 2>/dev/null; true")
+                Thread.sleep(300)
+            }
             // `setsid` odcina demona od sesji adb: bez tego ginie razem z połączeniem
             // i zostaje sam plik PCM bez nagłówka WAV. Nazwa `szuflada-call` jest potrzebna,
             // żeby sprawdzić, że proces naprawdę wstał — `ps` pokazuje binarkę, nie klasę.
             val start = buildString {
-                append("CLASSPATH=").append(apkPath)
+                // Log czyścimy, żeby `READY` w środku nie pochodziło z poprzedniego uruchomienia.
+                append(": > ").append(logFile).append(";")
+                append(" CLASSPATH=").append(apkPath)
                 append(" setsid /system/bin/app_process /system/bin")
                 append(" --nice-name=").append(DAEMON_NAME)
                 append(" ").append(CallDaemon::class.java.name)
                 append(" ").append(directory.absolutePath)
-                // Log zostaje w katalogu sesji: bez niego „demon nie wystartował" nie mówi dlaczego.
                 append(" >").append(logFile).append(" 2>&1 &")
             }
             // Sesja adb zamyka się zaraz po wyjściu powłoki i zabiera procesy ze swojej grupy:
-            // dlatego czekamy w tej samej powłoce, aż demon zdąży się odciąć i zacznie pisać.
+            // dlatego czekamy w tej samej powłoce, aż demon napisze `READY` (czyli ma źródło audio).
             val wait = buildString {
-                append(" for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.3;")
-                append(" [ -s ").append(directory.absolutePath).append("/audio.pcm ] && break; done;")
-                append(" pidof ").append(DAEMON_NAME)
+                append(" for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20")
+                append(" 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40; do")
+                append(" sleep 0.3; grep -q '^READY ' ").append(logFile).append(" && break; done;")
+                append(" if grep -q '^READY ' ").append(logFile).append("; then")
+                append(" echo ARMED \$(pidof ").append(DAEMON_NAME).append(");")
+                append(" else echo FAILED; grep -E 'ERROR|SOURCE_FAIL|Exception' ").append(logFile)
+                append(" | head -3; fi")
             }
             val answer = adb.shell(start + wait).trim()
-            val pid = answer.lineSequence().lastOrNull()?.trim()?.toIntOrNull()
-            if (pid != null) {
+            val first = answer.lineSequence().firstOrNull().orEmpty().trim()
+            if (first.startsWith("ARMED")) {
+                val pid = first.removePrefix("ARMED").trim()
                 rememberArmed(context, directory)
-                Log.i("Szuflada", "CALL arm: demon wystartował, sesja $sessionId")
+                Log.i("Szuflada", "CALL arm: demon wystartował, sesja $sessionId pid=$pid")
                 Result.Armed(sessionId, directory.absolutePath)
             } else {
-                Result.Failed("Demon nie wystartował — telefon nie dał uprawnień powłoki.")
+                val reason = answer.lineSequence().drop(1).joinToString(" ").take(200)
+                Result.Failed(
+                    if (reason.isBlank()) "Demon nie wystartował — brak wpisu READY w logu sesji."
+                    else "Demon nie wystartował: $reason"
+                )
             }
         } catch (e: LocalAdb.Failure) {
             Result.Failed(e.message ?: "Nie udało się połączyć z debugowaniem telefonu.")
@@ -113,10 +131,19 @@ object CallArmer {
         return runCatching { marker.createNewFile() }.getOrDefault(false)
     }
 
-    /** Czy trwa nagranie: sam wpis w preferencjach nie wystarczy, plik musi istnieć. */
+    /** Czy trwa nagranie: wpis w preferencjach nie wystarczy — demon musi dawać znak życia. */
     fun isArmed(context: Context): Boolean {
         val dir = armedSession(context) ?: return false
-        return File(dir, "audio.pcm").exists() && !File(dir, "audio.stop").exists()
+        if (!File(dir, "audio.pcm").exists()) return false
+        if (File(dir, "audio.stop").exists()) return false
+        // Demon pisze `TICK` do logu co 5 s, a w trakcie rozmowy rośnie też PCM. Stary plik
+        // po zabitym procesie ma świeży wpis w preferencjach, ale zamarłe czasy plików —
+        // bez tego warunku interfejs pokazywał „nagrywa", gdy demon już nie żył.
+        val last = maxOf(
+            File(dir, "daemon.log").lastModified(),
+            File(dir, "audio.pcm").lastModified()
+        )
+        return System.currentTimeMillis() - last < HEARTBEAT_TIMEOUT_MS
     }
 
     /** Sesja uzbrojona w tej chwili — po niej poznajemy, czy przycisk ma uzbrajać, czy kończyć. */
@@ -144,8 +171,14 @@ object CallArmer {
         val dir = armedSession(context) ?: return@withContext "Nic nie jest nagrywane."
         stop(dir.absolutePath)
         var waited = 0
-        // Demon składa na końcu `audio.wav` — jego obecność znaczy „plik zamknięty".
-        while (waited < STOP_TIMEOUT_MS && !File(dir, "audio.wav").exists()) {
+        // Demon składa na końcu `audio.wav` — jego obecność znaczy „plik zamknięty”.
+        // Przy wielogodzinnym nagraniu zapis WAV trwa dziesiątki sekund, więc limit jest długi,
+        // a dodatkowo koniec poznajemy po wpisie `DONE` w logu.
+        val log = File(dir, "daemon.log")
+        while (waited < STOP_TIMEOUT_MS &&
+            !File(dir, "audio.wav").exists() &&
+            !runCatching { log.readText().contains("DONE ") }.getOrDefault(false)
+        ) {
             delay(300)
             waited += 300
         }
@@ -170,5 +203,7 @@ object CallArmer {
     /** Nazwa procesu demona widoczna w `ps` — po niej sprawdzamy, czy naprawdę wstał. */
     private const val DAEMON_NAME = "szuflada-call"
     private const val KEY_ARMED = "armed_session"
-    private const val STOP_TIMEOUT_MS = 15_000L
+    private const val STOP_TIMEOUT_MS = 120_000L
+    // Demon pisze `TICK` co 5 s; 15 s daje dwa spóźnione znaki życia, zanim uznamy go za martwego.
+    private const val HEARTBEAT_TIMEOUT_MS = 15_000L
 }

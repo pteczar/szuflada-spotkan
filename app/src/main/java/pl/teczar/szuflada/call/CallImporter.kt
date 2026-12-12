@@ -34,6 +34,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal object CallImporter {
 
+    private const val STOP_MARKER = "audio.stop"
+
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = AtomicBoolean(false)
 
@@ -78,7 +81,15 @@ internal object CallImporter {
         var failed = 0
         var lastId: String? = null
 
+        val recording = CallArmer.armedSession(context)?.absolutePath
         for (dir in sessions) {
+            // Sesja, która właśnie nagrywa, nie może być importowana: transkodowanie i sprzątanie
+            // usunęłyby otwarty `audio.pcm`, a rozmowa urwałaby się w połowie. Proces aplikacji
+            // startuje też z WorkManagera, więc trafiamy tu w trakcie nagrania rutynowo.
+            if (dir.absolutePath == recording && !File(dir, STOP_MARKER).exists()) {
+                skipped++
+                continue
+            }
             when (val result = importSession(context, dir)) {
                 is SessionResult.Imported -> {
                     imported++

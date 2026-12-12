@@ -71,3 +71,64 @@ So the honest promise: **no computer, ever; after each restart one trip to Setti
 - SPAKE2, pairing codes, BouncyCastle (all dropped).
 - Root, Shizuku, a second app.
 - Auto-stop on call end (#13), tablet parity (#15), transcription without the laptop.
+
+## Stage 1 — measured while wiring it into the app (same night)
+
+The probe logic is now part of `LocalAdb` (`connectWireless`), with discovery in `WirelessDiscovery`
+and the TLS layer extracted to `AdbTls`. Facts that changed the design:
+
+| Measurement | Consequence |
+|---|---|
+| mDNS advertised `_adb-tls-connect._tcp` once (23:20) and then **went silent while adbd kept listening** (23:28–23:31); port 38585 answered the whole time | mDNS cannot be the only way to find the port |
+| Scanning all 65 535 loopback ports by trying to bind them took **6.7 s** and found **37 busy** ports, among them adbd's 38585 | a scan is a usable fallback: no permissions, no dependency |
+| Filtering those 37 candidates by sending `CNXN` and waiting for `STLS` identified **exactly one** port | the filter is precise, no false positives |
+| First successful port is cached; the next attempt skips discovery entirely | arming stays fast in normal use: 0.9 s from cache |
+| Full arming over TLS, phone on Wi-Fi, laptop only watching the log: `CALL arm: transport=tls` → daemon pid → `audio.pcm` growing at 48 kHz → `audio.stop` → `audio.wav` 768 044 B | the wireless path carries a real recording end to end |
+
+### Discovery order now in the code
+1. port cached from the last success (milliseconds),
+2. mDNS lookup of `_adb-tls-connect._tcp` (4 s budget, resolves serialized),
+3. loopback scan: `bind` each port in `32768..65535`, then `1024..32767`, filter by the `STLS` greeting in 8 parallel threads,
+4. otherwise a Polish message telling the owner to switch wireless debugging on.
+
+### Still open
+- `PortScanProbe`, `NsdProbe`, `TlsProbe` and `CallSourceProbe` are measurement scaffolding and must be deleted before the release is called finished.
+- The scan runs on the arming thread; on a cold start it means ~5 s between the tap and `ARMED`. Decide whether the UI shows progress.
+- The fallback to `127.0.0.1:5555` remains only for the transition; the acceptance test must pass with it disabled.
+
+## Review of v4 — what was fixed the same night, what is queued
+
+A security/UX pass over the plan and the call-capture code found two defects that would have cost a
+real recording, plus a set of hardening items. Each claim was checked in the code before acting; two
+are fixed and measured, the rest are queued with reasons.
+
+### Fixed and measured
+
+1. **The importer could delete a recording in progress.** `SzufladaApp.onCreate` runs
+   `CallImporter.importPending` on *every* process start — including a WorkManager wake-up during a
+   call — and `importSession` ends with `dir.deleteRecursively()`. The armed directory was eligible.
+   Fix: the armed session is skipped while `audio.stop` is absent (`CallImporter.importPendingNow`).
+   Measured after: killing the app process and restarting it during recording left the directory
+   intact, `audio.pcm` grew 336 000 → 624 000 B and the daemon pid never changed.
+2. **Arming reported success without a live daemon.** The old sequence signalled the previous daemon,
+   slept 900 ms and asked for its pid — which still answered while a long WAV was closing. Fix: wait
+   for the old pid to disappear (20 × 300 ms, then a forced kill), truncate `daemon.log`, start, then
+   require a fresh `READY ` line before `rememberArmed`. Measured: `CALL arm: transport=tls … pid=9892`
+   two seconds after the tap; stopping produced `audio.wav` (768 044 B) and the process exited.
+3. **`isArmed` lied about a dead daemon.** It only checked that `audio.pcm` existed. Fix: require a
+   file timestamp younger than 15 s (the daemon prints `TICK` every 5 s).
+4. **Key file was written non-atomically.** A truncated `id_rsa.pk8` made the app silently generate a
+   new key while the phone still trusted the old one in `adb_keys`. Fix: write `id_rsa.pk8.tmp` and
+   rename over the real file; the `.pub` comes from the same key in one format. Explicit “the key was
+   recreated, grant it once” messaging is still missing — queued.
+
+### Queued, with the reason
+
+| Item | Why not now |
+|---|---|
+| Revoke / rotate action in the UI, plus a lost-phone scenario written down | needs a small settings screen; the plan should own it before the feature ships |
+| Refuse arming when the build is debuggable, pin the signing certificate | the release build is not debuggable today, but the rule belongs in the plan |
+| Persisted “recording armed since HH:MM · 0:12:34 · FULL/DEGRADED” notification with Stop | UI work; today the only proof is a one-off message |
+| `BOOT_COMPLETED` receiver that closes the last session and shows the deep-link banner | Task 3 of this plan, not started |
+| Disable the 5555 fallback in release, pin the adbd certificate | the fallback keeps the current build usable; it goes away with the acceptance run |
+| Mark `mic`-sourced sessions as DEGRADED and split long windows | changes what an entry means in the library — a product decision, not a bug fix |
