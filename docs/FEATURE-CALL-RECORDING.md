@@ -43,8 +43,8 @@ Things that look like a way out and are not:
 
 | Route | How it records | Setup cost | Daily friction | Quality |
 |---|---|---|---|---|
-| A. In-app capture via Shizuku | our code runs as `shell`, `AudioRecord` on the call stream | install Shizuku, arm once | one tap after each reboot; loud banner when not armed | both sides, stereo split on some HALs |
-| B. Import from an external recorder | JemRec or ShizuCallRecorder records, we import | install the app + Shizuku | same one tap; button lives in the other app | both sides, proven on Android 11+ |
+| A. In-app capture, own ADB client | our code pairs with the phone's own Wireless debugging and runs a daemon as `shell` | one pairing screen, no extra app | none by design; auto-start after reboot needs the OEM autostart permission | both sides, mono on this HAL |
+| B. Import from an external recorder | JemRec or ShizuCallRecorder records, we import | install the app + Shizuku | one tap after each reboot on Android 12; button lives in the other app | both sides, proven on Android 11+ |
 | C. Root (Magisk + BCR or our own capture) | `root` opens `VOICE_CALL` directly | unlock bootloader (full wipe), flash Magisk | none, ever | both sides, no announcement, works in Direct Boot |
 | D. OEM dialer recorder | built-in, if present | none | none | usually announces "this call is being recorded"; not available on EU moto g200 |
 | E. Acoustic (current Cube ACR habit) | microphone + speakerphone | none | must use speakerphone | only works with speaker; rejected by the owner |
@@ -53,23 +53,35 @@ Notes that matter for route C: the moto g200 is a 2021 model whose software supp
 Android 12, so warranty and OTA arguments are weak. Play Integrity on Android 12 is easier to keep
 than on 13+, but banking apps and mObywatel do their own checks; that risk is real and permanent.
 
-## Decision (12 December 2026): route A, no second app
+## Decision (12 December 2026): capture inside Szuflada, no second app at all
 
-The owner does not accept a second recorder app, and Szuflada already owns the recording pipeline.
-The probe proved the hardware delivers both sides to a shell-privileged process at the ear, so the
-capture moves into Szuflada itself.
+The owner does not accept any second app on the phone — not a recorder and not the Shizuku manager
+either. The probe proved the hardware delivers both sides to a shell-privileged process, so the job is
+to give Szuflada that privilege by itself.
 
-What that means concretely:
+The design that does this is the one JemRec (Apache-2.0) documents and ships: **the phone is both the
+ADB host and the ADB device.**
 
-- Szuflada adds the Shizuku client (the bridge is still a separate app, it is not a recorder and is
-  never opened during a call). The capture code, the settings, the button, the file handling and the
-  UI all live in Szuflada.
-- The capture itself cannot run inside the normal app process: `AudioRecord` on the call stream needs
-  the `shell` uid. Szuflada spawns a small helper in a shell process (`app_process` with the APK on
-  `CLASSPATH`), the helper writes the audio file, and the app picks it up when the process exits.
-  From the owner's point of view it is one app.
-- ShizuCallRecorder and JemRec were only probes. They get uninstalled once the in-app engine records
-  its first real call.
+1. Szuflada embeds a small ADB client and pairs with the phone's own Wireless debugging over
+   `127.0.0.1`, using the six-digit code the system shows. Nothing leaves the phone.
+2. It uses that session once to launch a recorder daemon carried inside its own APK, then closes the
+   session. The daemon, started from an ADB shell, outlives the connection.
+3. The daemon watches call state and writes the audio file itself. This is not a detail: JemRec
+   measured a 76.7 s call arriving as 14–44 s when the app process carried the audio, because the
+   system freezes a background app while the dialer is in front. The shell process is not frozen.
+4. The app collects the finished file over an authenticated loopback socket and feeds it into the
+   existing pipeline.
+
+Consequences, stated plainly:
+
+- No Shizuku, no JemRec, no third app. One APK, one icon.
+- The cost is code: an ADB pairing client, a daemon, and the socket handshake. This is the largest
+  single feature in the project, larger than everything in 1.9.x combined.
+- After a reboot the daemon dies. It comes back by itself only if Szuflada is allowed to auto-start
+  and Wireless debugging is on; JemRec measured ten seconds after Wi-Fi returned, with the app never
+  opened. On this phone that behaviour still has to be verified.
+- ShizuCallRecorder remains installed as a probe only until our own engine records its first call,
+  then it is uninstalled.
 
 ## Probe result (moto g200 5G, serial ZY22FD4CSR)
 
@@ -119,19 +131,18 @@ note of changes. BCR is GPL-3.0 as well, which rules it out as a code donor for 
 
 ## Implementation phases (route A)
 
-1. **Privilege bridge.** Shizuku client inside Szuflada (`ShizukuProvider`, permission request), a
-   status model (armed / not armed / Shizuku missing), and a banner with one action that explains what
-   to do. No capture yet — this phase ends when the app can say truthfully whether the channel is up.
-2. **Shell helper.** A `CallCaptureMain` class launched with `app_process` in the shell uid, reading
-   `VOICE_CALL` (mono on this HAL) and writing an AAC/ADTS stream to a staging file the app hands over
-   as a `ParcelFileDescriptor`. Encoding runs inside the helper with `MediaCodec`, because the call
-   stream never enters the app process. A 10-second manual test proves the pipeline without a call.
-3. **Call lifecycle.** `TelephonyCallback` on `OFFHOOK` to start, `CALL_STATE_IDLE` plus a 1.5–2 s
-   debounce to stop, one `kind = CALL` entry with the default topic "Rozmowa", the file named by the
-   existing rules, then the normal upload path.
-4. **Hardening.** Crash-safe container (ADTS, finalised on next start), a byte/RMS watchdog, a loud
-   failure when the channel is down, an incoming-call and Bluetooth test, unit tests for the state
-   machine, and the phone/tablet variants.
+1. **Pairing.** In-app ADB client that pairs with the phone's own Wireless debugging over loopback and
+   proves the shell uid (`id` returns `uid=2000(shell)`). This phase ends when a debug screen can show
+   the uid and the daemon can be started and killed from the app.
+2. **Daemon and capture.** A recorder jar inside the APK, launched from the ADB session, watching call
+   state and writing AAC/ADTS to a staged file; a heartbeat and an authenticated loopback socket for
+   handing the file back. A 10-second manual capture proves the audio path without a call.
+3. **Call lifecycle.** Start on `OFFHOOK`, stop on `CALL_STATE_IDLE` plus a 1.5–2 s debounce, one
+   `kind = CALL` entry with the default topic "Rozmowa", file named by the existing rules, then the
+   normal upload path.
+4. **Hardening.** Crash-safe container finalised on next start, byte/RMS watchdog, loud failure when
+   the daemon is down, auto-start after reboot (OEM autostart + Wireless debugging), incoming-call and
+   Bluetooth tests, unit tests for the state machine, and the phone/tablet variants.
 
 ## Open decisions
 
