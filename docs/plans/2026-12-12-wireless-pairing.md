@@ -6,7 +6,20 @@
 
 **Architecture:** wireless ADB is **one connection with an in-band upgrade**: cleartext `CNXN` → device `STLS` → host `STLS` → TLS 1.3 with our client certificate → `OPEN shell:`. Inside TLS `AUTH` never runs; adbd compares the certificate's public key against `adb_keys`. Pairing is a separate short-lived connection to the **pairing** port: TLS 1.3 first, 64 bytes exported with label `"adb-label\0"`, appended to the six digits, then SPAKE2 (`spake25519`) and an AES-128-GCM `PEER_INFO` carrying our adb public key.
 
-**Tech stack — changed by the panel:** the platform's own TLS. `android.net.ssl.SSLSockets.exportKeyingMaterial(socket, label, context, keyLength)` exists **from API 31** (verified in the Android reference), which is exactly this phone, so **BouncyCastle is not needed for TLS or for the exporter** — no 9.7 MB, no R8 keep-rules for a TLS stack. What remains is a self-signed X.509 certificate built from the existing adb RSA key: a small DER builder, or `bcpkix` (+1.2 MB) if the builder proves fiddly. `minSdk` is 30, so the pairing screen is gated on API 31 with a clear message.
+**Tech stack — decided by the owner: zero new dependencies.** Everything comes from the platform that already ships in the app's runtime, plus code written in this repo:
+
+| Need | Source | New dependency |
+|---|---|---|
+| TLS 1.3 + keying-material exporter | `android.net.ssl.SSLSockets.exportKeyingMaterial(...)`, API 31 | none |
+| Client certificate from the adb RSA key | ~120-line DER builder + `java.security.Signature` (`SHA256withRSA`); the public key half is already DER via `RSAPublicKey.getEncoded()` | none |
+| Trust-all peer check (pairing authenticates by SPAKE2, not by the server cert) | ~15-line `X509TrustManager`; identity supplied by a custom `X509ExtendedKeyManager` instead of a `KeyStore` | none |
+| SPAKE2 (`spake25519`: edwards25519 arithmetic, SHA-512, mask points M/N, cofactor fix, transcript) | written in-repo as pure Kotlin, ~350 lines | none |
+| HKDF-SHA256, AES-128-GCM | `javax.crypto.Mac`, `javax.crypto.Cipher("AES/GCM/NoPadding")` | none |
+| adb public-key encoding (520-byte `android_pubkey` → base64 text) | written in-repo, ~60 lines | none |
+| Port discovery | `NsdManager` (platform), typed port as the documented fallback | none |
+| Unused baggage | delete `dev.mobile:dadb:1.2.6` (declared, only mentioned in a comment) | −1 |
+
+Nothing to update, nothing to fetch, no R8 rules for a foreign TLS stack, and the APK does not grow by megabytes. The price, stated plainly: **we own the crypto code**, so its correctness is proven by tests against real vectors, not by trusting a library.
 
 **Why not the 5555 shortcut:** `adb tcpip 5555` dies with the next restart, `setprop persist.adb.tcp.port` is refused to `shell`, and that listener is a **plaintext legacy** path using `A_AUTH` — not the wireless-debugging TLS port.
 
@@ -81,12 +94,25 @@ The panel's strongest correction: a desktop JVM proves BoringSSL↔BouncyCastle,
 
 ## Stage 1 — identity and build
 
-### Task 1.1: Identity from the existing adb key (owner consent for build changes)
+### Task 1.1: Identity from the existing adb key — no new dependencies (owner's decision)
 
 - Reuse `filesDir/adb` RSA key — **never** a throwaway EC key: adbd authorises by comparing the certificate's RSA public key with `adb_keys`, so a scratch key that works in a spike is not the key the app uses at runtime.
-- Mint a self-signed X.509 certificate from that key (small DER builder; `bcpkix` only if needed); store key + cert + device GUID atomically (tmp + rename, one mutex shared with `CallArmer`).
+- Mint a self-signed X.509 certificate in-repo: DER builder (~120 lines) over `RSAPublicKey.getEncoded()` for the `SubjectPublicKeyInfo`, signed with `Signature.getInstance("SHA256withRSA")`. No `bcpkix`.
+- Supply it through a custom `X509ExtendedKeyManager` returning one alias (cert chain + private key), paired with a deliberate trust-all `X509TrustManager`. No `KeyStore`, no keytool step.
+- Store key + cert + device GUID atomically (tmp + rename, one mutex shared with `CallArmer`).
 - Delete the unused `dev.mobile:dadb:1.2.6` dependency — declared, referenced only in a comment, and `LocalAdb`'s header records that it crashes this phone's adbd.
-- Consent must cover everything the change touches: `build.gradle.kts`, `settings.gradle.kts` if a JitPack dependency is chosen, ProGuard/R8 rules, the new manifest permission, and enabling minify if the size budget fails.
+- Consent covers: removing `dadb` from `build.gradle.kts`, the new `CHANGE_WIFI_MULTICAST_STATE` manifest permission, and **no** other build changes. `settings.gradle.kts` untouched, R8 untouched, no repository added.
+
+### Task 1.1b: The in-repo modules, with sizes and tests
+
+| Module | Lines (est.) | Proven by |
+|---|---|---|
+| `Ed25519Field` + point arithmetic | ~220 | RFC 8032 test vectors (scalar mult, encode/decode of compressed points) |
+| `Spake2` (masks, cofactor fix, transcript, key) | ~130 | Stage 0 vectors + same-password/`WrongCode` cases |
+| `DerCertificate` | ~120 | parse back with `CertificateFactory` and compare fields; openssl cross-check |
+| `AdbKey` (520-byte struct, pubkey text) | ~60 | round-trip against a real `.pub` from this phone |
+| `PairingConnection` (frames, HKDF, GCM) | ~150 | header length 0/>16384 rejection, sequence-counter nonce test |
+| **Total** | **~680** | all pure Kotlin, no dependency
 
 ### Task 1.2: Port the pairing code
 
@@ -167,14 +193,14 @@ It arrived after the others, so its content was checked rather than trusted — 
 
 ### Disputes still open
 
-- **Vendor vs dependency.** `adb-kt` as a Gradle dependency is the least code; vendoring keeps the repo self-contained and the licence visible. Both matter less now, because its TLS stack is no longer needed — only its SPAKE2/`PEER_INFO` logic is. Owner decision in Task 1.1.
+- **Vendor vs dependency — settled by the owner: neither.** Everything lives in the app as code we write (~680 lines, Task 1.1b); no Gradle dependency, no vendored foreign package, no licence headers to carry. The two Apache-2.0 projects stay as *reference reading only* while writing the SPAKE2 port.
 - **Shizuku.** Hydrogen's recommendation. Rejected by the owner: no second app on the phone.
 
 ### Not settled
 
 - Whether the phone resolves its own transport port (Task 0.4).
 - Whether pairing alone keeps the authorisation across a restart (Task 0.1 — the decisive test).
-- Real cost of the DER builder versus `bcpkix`.
+- Whether the hand-rolled ed25519 arithmetic matches BoringSSL byte-for-byte — Task 0.6 vectors answer it, and they are the gate.
 
 ---
 
