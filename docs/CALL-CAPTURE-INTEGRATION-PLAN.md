@@ -47,6 +47,24 @@ because it touches no product code.
    duration ±3 s against `call.json`, audio plays, uploads to Drive, transcribes. No duplicate on the
    second start. Screenshots on both devices.
 
+## Phase B, step 1 — what was measured before writing a single line of it
+
+Four facts, all measured on the phone on 12 December 2026, that decide the shape of this step:
+
+1. **The app cannot read call audio.** `AudioRecord` with `MediaRecorder.AudioSource.VOICE_CALL`
+   returns `state=0` in the app process (probe in `CallSourceProbe`), so a recorder inside the app is
+   not an option on this build. Two-sided audio comes only from a process running as `shell`.
+2. **The `127.0.0.1:5555` shortcut is a dead end.** `adb tcpip 5555` makes adbd listen there for the
+   current boot only; after a restart adbd returns to USB, and `setprop persist.adb.tcp.port` is
+   refused for the `shell` user. A computer per boot is exactly what this step must remove.
+3. **The reference app is not magic.** `ShizuCallRecorder` records through Shizuku, which is the same
+   idea as our daemon: a process with `shell` uid. Shizuku starts itself after a reboot through the
+   wireless debugging pairing dialog — that is the piece we are missing.
+4. **Pairing is the only computer-free path**, and it is where the effort goes: SPAKE2 over Ed25519,
+   AES-GCM framed exchange, TLS with a self-signed certificate on both sides, then a TLS session
+   carrying our adb key. The host half lives in AOSP `client/pairing/pairing_client.cpp` — that is the
+   reference to port.
+
 ## Phase B — arming from the phone
 
 1. Pair the app with the phone's own wireless debugging over `127.0.0.1` (SPAKE2 + TLS, written by us;

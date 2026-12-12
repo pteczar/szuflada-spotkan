@@ -17,6 +17,13 @@ class SzufladaApp : Application(), Configuration.Provider {
         RecordingRepository.recoverInterruptedSessions(this)
         // Rozmowy nagrane przez demona leżą na pamięci współdzielonej — wciągamy je do biblioteki.
         CallImporter.importPending(this)
+        // Sondaż źródła dźwięku rozmowy: znacznik zakłada narzędzie diagnostyczne,
+        // bo system nie pozwala wywołać odbiornika z powłoki. Do usunięcia po pomiarze.
+        val marker = java.io.File(getExternalFilesDir(null), "probe_source")
+        if (marker.exists()) {
+            marker.delete()
+            pl.teczar.szuflada.call.runCallSourceProbe(this)
+        }
     }
 
     override val workManagerConfiguration: Configuration

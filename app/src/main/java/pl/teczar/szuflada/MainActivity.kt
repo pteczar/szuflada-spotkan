@@ -182,14 +182,19 @@ class MainActivity : ComponentActivity() {
                     onRecordStart = { startRecording() },
                     onArmCall = {
                         lifecycleScope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                pl.teczar.szuflada.call.CallArmer.arm(applicationContext)
-                            }
-                            libraryMessage = when (result) {
-                                is pl.teczar.szuflada.call.CallArmer.Result.Armed ->
-                                    "Nagrywanie rozmowy gotowe — dzwoń normalnie."
-                                is pl.teczar.szuflada.call.CallArmer.Result.Failed ->
-                                    result.message
+                            val call = pl.teczar.szuflada.call.CallArmer
+                            if (call.isArmed(applicationContext)) {
+                                libraryMessage = call.stopAndImport(applicationContext)
+                            } else {
+                                val result = withContext(Dispatchers.IO) {
+                                    call.arm(applicationContext)
+                                }
+                                libraryMessage = when (result) {
+                                    is pl.teczar.szuflada.call.CallArmer.Result.Armed ->
+                                        "Nagrywanie rozmowy gotowe — dzwoń normalnie."
+                                    is pl.teczar.szuflada.call.CallArmer.Result.Failed ->
+                                        result.message
+                                }
                             }
                         }
                     },
