@@ -27,6 +27,7 @@
 | AES key = HKDF-SHA256(IKM = the 64-byte SPAKE2 output, salt empty, info `"adb pairing_auth aes-128-gcm key"`, L=16); nonce = 8-byte little-endian counter ‖ 4 zero bytes, separate send/receive counters; 16-byte tag, no AAD | `aes_128_gcm.cpp` |
 | TLS pinned to 1.3 (min = max) | `tls_connection.cpp` line 221 |
 | Two ephemeral ports: pairing `_adb-tls-pairing._tcp` (alive only while the dialog is open; stops after one success or ~20 bad codes), transport `_adb-tls-connect._tcp` (re-randomised at every adbd start and every toggle) | `adb_wifi.cpp`; measured: `getprop service.adb.tls.port` empty |
+| The mDNS **service name is the device GUID**, not a port list; the port travels in the SRV record | `client/adb_wifi.cpp` (`adb_secure_connect_by_service_name(device_guid)`, `mdns_get_pairing_service_info`) |
 | Transport auth = certificate comparison (`EVP_PKEY_cmp`); `AUTH` is skipped there and exists only on the plaintext 5555 listener | `daemon/auth.cpp`, `adb_wifi.cpp` |
 | Android ships a **public exporter from API 31** — `SSLSockets.exportKeyingMaterial(socket, label, context, keyLength)` | Android API reference, `Added in API level 31` |
 
@@ -136,7 +137,7 @@ The panel's strongest correction: a desktop JVM proves BoringSSL↔BouncyCastle,
 
 ## Panel review (12 December 2026)
 
-Two panels, same day, same plan. **A:** three roles on the inherited model — protocol auditor, Android engineer, delivery sceptic (`hermes/cache/delegation/live/deleg_afbc1cc3/`). **B:** `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite`; `deepseek-v4-pro` returned nothing in two attempts and is recorded as **missing**, not invented.
+Two panels, same day, same plan. **A:** three roles on the inherited model — protocol auditor, Android engineer, delivery sceptic (`hermes/cache/delegation/live/deleg_afbc1cc3/`). **B:** `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite` answered at once; `deepseek-v4-pro` timed out twice and answered on the third attempt (3799 B). Its answer was verified like the others — two of its claims are wrong and are recorded as such below.
 
 ### What changed because of the panels
 
@@ -155,6 +156,14 @@ Two panels, same day, same plan. **A:** three roles on the inherited model — p
 | `FEATURE_TELEPHONY` is a feature string, not a permission | A-engineer | Android API | Task 2.3 gate |
 | Uninstall/clear-data wipes the key → the "Allow" dialog returns | A-sceptic | — | Task 2.2 |
 | Estimate: ~3 weeks to "restart, laptop off, one tap"; 1–2 weeks buys "pairs, arms, records with wireless debugging already on" | A-sceptic | — | stated here, not hidden |
+
+### DeepSeek-v4-pro (answered on the third attempt, after two timeouts)
+
+It arrived after the others, so its content was checked rather than trusted — two claims failed that check:
+
+- It gave the exporter label as `"adb pair"`. The source says `"adb-label\0"` (`sizeof` = 10); following its wording yields different keying material and the handshake dies. This is exactly why the facts table exists.
+- It claimed the mDNS instance name encodes both ports (`adb-…-<tls>-<pair>`). `client/adb_wifi.cpp` uses the **device GUID** as the service name and takes the port from the SRV record.
+- Its useful additions, folded in: capture `A_AUTH` in the spike for the **legacy 5555 path** (not for TLS, where `AUTH` is skipped); re-pair after "Revoke USB debugging authorizations"; a soak of three restarts; and reuse `xswl369/android-wireless-debug` instead of porting SPAKE2 from C++ — the same vendor/dependency trade-off as below.
 
 ### Disputes still open
 
