@@ -16,3 +16,4 @@ desktop/watcher.log
 
 # Kotlin incremental state
 .kotlin/
+build.log
