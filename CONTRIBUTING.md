@@ -1,31 +1,32 @@
-# Jak pracujemy
+# How we work
 
-Repozytorium jest prywatne i jednoosobowe, ale prowadzimy je jak zespół: board, issue, branch,
-pull request. Nie dlatego, że lubimy ceremonie, tylko dlatego, że po tygodniu nikt nie pamięta,
-po co zmienił `hiddenAt` w skanie.
+The repository is private and single-owner, but we run it like a team: board, issues, branches,
+pull requests. Not for ceremony, but because a week later nobody remembers why `hiddenAt` was added
+to the scan.
 
-## Obieg pracy
+## Flow
 
-1. Issue na boardzie: co jest zepsute albo czego brakuje, jaki jestDowód (zrzut, log, numer wersji).
-2. Branch od `main`: `feat/krotki-opis`, `fix/krotki-opis`, `docs/...`.
-3. Kod plus test, jeśli zmiana dotyczy reguły, którą da się sprawdzić bez urządzenia.
-4. Pull request z opisem: co się zmieniło, jak sprawdzone, czego nie sprawdzono.
-5. Merge dopiero, gdy `./gradlew :app:testReleaseUnitTest` jest zielone i przynajmniej jedno
-   urządzenie zostało przetestowane ręcznie. Wynik testu wpisujemy w PR, nie „powinno działać".
+1. An issue on the board: what is broken or missing, and the evidence (screenshot, log line,
+   version number).
+2. A branch off `main`: `feat/short-description`, `fix/short-description`, `docs/...`.
+3. Code plus a test when the change touches a rule that can be checked without a device.
+4. A pull request describing what changed, how it was verified, and what was not verified.
+5. Merge only when `./gradlew :app:testReleaseUnitTest` is green and at least one device has been
+   tested by hand. The test result goes into the PR, never "should work".
 
-## Commity
+## Commits
 
-Jedno zdanie po polsku, bez „update" i „fix". Jeśli commit zmienia zachowanie widoczne dla
-użytkownika, mówi o tym wprost: „Ukrywanie wpisow bez kopii + jedna akcja naprawcza (1.9.2/197)”.
-Wersja w nawiasie pomaga znaleźć build, którego dotyczy zmiana.
+One English sentence, no "update" and no "fix". If the commit changes behaviour the user can see,
+say so plainly: "Hide entries with no copy + single repair action (1.9.2/197)". The version in
+parentheses makes it easy to find the build the change belongs to.
 
-## Czego nie wrzucamy
+## What never goes in
 
-Keystore'ów, `keystore.properties`, `local.properties`, tokenów OAuth, zbudowanych APK i logów
-watchera. `.gitignore` to łapie, ale i tak patrz na `git status` przed commitem.
+Keystores, `keystore.properties`, `local.properties`, OAuth tokens, built APKs and watcher logs.
+`.gitignore` catches them, but check `git status` before committing anyway.
 
-## Gdzie pytać o decyzje
+## Where decisions live
 
-Wymagania są w `docs/BRIEF.md`, kontrakt pracy w `docs/CONTRACT.md`, decyzje projektowe
-w `docs/SYNC-PROTOKOL.md` i `docs/AUDYT-UX-2026-12-09.md`. Jeśli kod przeczy dokumentowi,
-dokument jest źródłem prawdy do momentu, w którym świadomie go zmienimy.
+Requirements are in `docs/BRIEF.md`, the working contract in `docs/CONTRACT.md`, and design
+decisions in `docs/SYNC-PROTOCOL.md` and `docs/UX-AUDIT-2026-12-09.md`. If code contradicts a
+document, the document is the source of truth until we deliberately change it.
