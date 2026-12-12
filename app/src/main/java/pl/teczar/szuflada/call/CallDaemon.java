@@ -39,12 +39,17 @@ public final class CallDaemon {
 
     public static void main(String[] args) {
         if (args.length < 1) {
-            System.out.println("USAGE: CallDaemon <base-path-without-extension> [call|mic]");
+            System.out.println("USAGE: CallDaemon <session-directory> [call|mic]");
             System.exit(2);
         }
-        final String base = args[0];
+        // Sesja = katalog; nazwy plików są stałe, bo aplikacja czyta je bez zgadywania.
+        // Shell nie wejdzie do prywatnego katalogu aplikacji, więc to leży na pamięci współdzielonej.
+        final File sessionDir = new File(args[0]);
+        //noinspection ResultOfMethodCallIgnored
+        sessionDir.mkdirs();
+        final String base = new File(sessionDir, "audio").getPath();
         final boolean forceMic = args.length > 1 && "mic".equalsIgnoreCase(args[1]);
-        final File stop = new File(base + ".stop");
+        final File stop = new File(sessionDir, "audio.stop");
         if (stop.exists()) {
             //noinspection ResultOfMethodCallIgnored
             stop.delete();

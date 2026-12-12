@@ -1,6 +1,7 @@
 package pl.teczar.szuflada.data
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -15,6 +16,9 @@ data class LibraryEntity(
 )
 
 enum class TopicMode { NONE, USER, PDF }
+
+/** Rodzaj wpisu w bibliotece: spotkanie nagrane przyciskiem albo rozmowa telefoniczna. */
+enum class MeetingKind { MEETING, CALL }
 
 /** Jedno spotkanie — tożsamość pochodzi z UUID nadanego przy Nagraj. */
 @Entity(
@@ -44,7 +48,13 @@ data class MeetingEntity(
      * Rekordu nie kasujemy — jeśli plik wróci z kosza Dysku, wpis wraca z tytułem
      * i zapisaną pozycją odsłuchu.
      */
-    val hiddenAt: Long? = null
+    val hiddenAt: Long? = null,
+    /**
+     * MEETING (domyślnie) albo CALL. Wpis bez wartości — na przykład plik z Dysku
+     * nagrany przed tą wersją — czytamy jako MEETING, żeby stare nagrania zostały spotkaniami.
+     */
+    @ColumnInfo(defaultValue = "MEETING")
+    val kind: String = MeetingKind.MEETING.name
 )
 
 enum class FileRole { AUDIO, TXT, PDF, SUMMARY }

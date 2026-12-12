@@ -479,7 +479,18 @@ private fun MeetingRowItem(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (row.interrupted) StatusChip("Nagranie przerwane", ChipTone.WARN)
+                val isCall = row.meeting.kind == pl.teczar.szuflada.data.MeetingKind.CALL.name
+                if (isCall) {
+                    StatusChip(
+                        "Rozmowa",
+                        ChipTone.NEUTRAL,
+                        icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_call)
+                    )
+                }
+                if (row.interrupted) {
+                    // Cisza w pliku rozmowy znaczy „nic nie przechwycono” — nie ma czego odsłuchiwać.
+                    StatusChip(if (isCall) "Nie nagrano" else "Nagranie przerwane", ChipTone.WARN)
+                }
                 when (row.audioState) {
                     pl.teczar.szuflada.data.AudioState.LOCAL_ONLY ->
                         StatusChip("Na tym urządzeniu · oczekuje na wysłanie", ChipTone.WARN)

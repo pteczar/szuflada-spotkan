@@ -1,0 +1,296 @@
+package pl.teczar.szuflada.call
+
+import android.content.Context
+import android.util.Log
+import androidx.room.withTransaction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import pl.teczar.szuflada.data.FileRole
+import pl.teczar.szuflada.data.MeetingEntity
+import pl.teczar.szuflada.data.MeetingFileEntity
+import pl.teczar.szuflada.data.MeetingKind
+import pl.teczar.szuflada.data.NameMode
+import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.data.TopicMode
+import pl.teczar.szuflada.rec.RecordingMeta
+import pl.teczar.szuflada.rec.RecordingMuxer
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Wciąga nagrania rozmów zapisane przez demona do biblioteki Szuflady.
+ *
+ * Demon działa jako `shell`, więc nie może pisać do prywatnego katalogu aplikacji;
+ * pisze do `files/calls/<sesja>/` na pamięci współdzielonej. Tutaj zamieniamy PCM
+ * na M4A tym samym muxerem, którego używa nagrywanie spotkań, i zakładamy wpis
+ * z `kind = CALL`. Sesja znika dopiero po potwierdzonym zapisie w bazie, więc
+ * przerwany import powtarza się przy następnym starcie zamiast gubić nagranie.
+ */
+internal object CallImporter {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val running = AtomicBoolean(false)
+
+    data class Outcome(
+        val imported: Int = 0,
+        val skipped: Int = 0,
+        val failed: Int = 0,
+        val lastMeetingId: String? = null
+    )
+
+    /** Katalog, do którego pisze demon. Tworzony przy starcie aplikacji. */
+    fun sessionsDir(context: Context): File {
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        return File(base, "calls").apply { mkdirs() }
+    }
+
+    /** Wariant „odpal i zapomnij” — wołany z Application.onCreate, nie blokuje wątku głównego. */
+    fun importPending(context: Context) {
+        val app = context.applicationContext
+        if (!running.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                importPendingNow(app)
+            } catch (t: Throwable) {
+                Log.e("Szuflada", "Import rozmów nie powiódł się", t)
+            } finally {
+                running.set(false)
+            }
+        }
+    }
+
+    suspend fun importPendingNow(context: Context): Outcome {
+        if (!ServiceLocator.requireInitialized()) ServiceLocator.init(context)
+        val root = sessionsDir(context)
+        val sessions = root.listFiles()
+            ?.filter { it.isDirectory }
+            ?.sortedBy { it.name }
+            .orEmpty()
+
+        var imported = 0
+        var skipped = 0
+        var failed = 0
+        var lastId: String? = null
+
+        for (dir in sessions) {
+            when (val result = importSession(context, dir)) {
+                is SessionResult.Imported -> {
+                    imported++
+                    lastId = result.meetingId
+                }
+                is SessionResult.Skipped -> skipped++
+                is SessionResult.Failed -> {
+                    failed++
+                    Log.w("Szuflada", "Rozmowa ${dir.name}: ${result.reason}")
+                }
+            }
+        }
+
+        if (imported > 0) {
+            Log.i("Szuflada", "Zaimportowano rozmów: $imported (pominięte $skipped, błędy $failed)")
+        }
+        return Outcome(imported, skipped, failed, lastId)
+    }
+
+    private sealed interface SessionResult {
+        data class Imported(val meetingId: String) : SessionResult
+        data object Skipped : SessionResult
+        data class Failed(val reason: String) : SessionResult
+    }
+
+    private suspend fun importSession(context: Context, dir: File): SessionResult {
+        val pcm = File(dir, "audio.pcm").takeIf { it.isFile && it.length() > 0L }
+        val wav = File(dir, "audio.wav").takeIf { it.isFile && it.length() > 0L }
+        val source = pcm ?: wav ?: return SessionResult.Failed("brak pliku audio")
+        val sidecar = readSidecar(File(dir, "call.json"))
+
+        val meetingId = meetingIdFor(dir.name)
+        val db = ServiceLocator.db
+
+        // Sesja już wciągnięta — plik audio istnieje, więc nie ma czego powtarzać.
+        val existing = db.meetingDao().byId(meetingId)
+        if (existing != null) {
+            val audio = db.fileDao().one(meetingId, FileRole.AUDIO.name)
+            val path = audio?.localPath
+            if (path != null && File(path).isFile) {
+                dir.deleteRecursively()
+                return SessionResult.Skipped
+            }
+        }
+
+        val sampleRate = sidecar?.optInt("sampleRate", 0)?.takeIf { it > 0 } ?: 48_000
+        val channels = sidecar?.optInt("channels", 0)?.takeIf { it > 0 } ?: 1
+        // Ciszę mierzymy z samego nagrania, nie z cudzego wpisu: PCM z samymi zerami
+        // znaczy, że demon nie dostał audio (np. brak atrybucji albo rozmowa nie trwała).
+        val peak = CallTranscoder.pcmPeak(source)
+        val pcmDuration = CallTranscoder.pcmDurationMs(source, sampleRate, channels)
+        if (pcmDuration < 500L) {
+            // Za krótkie, żeby było rozmową; zostawiamy plik człowiekowi, ale nie zaśmiecamy biblioteki.
+            return SessionResult.Failed("nagranie krótsze niż 0,5 s")
+        }
+
+        val journal = File(dir, "frames.adts")
+        val transcoded = CallTranscoder.pcmToAdtsJournal(
+            pcm = source,
+            journal = journal,
+            sampleRate = sampleRate,
+            channels = channels
+        )
+        if (!transcoded.ok) return SessionResult.Failed(transcoded.error ?: "transkodowanie nie powiodło się")
+
+        val startedAt = startedAtOf(dir.name, sidecar?.optLong("startedAt", 0L) ?: 0L)
+        val zone = ZoneId.systemDefault().id
+        val meta = RecordingMeta(
+            meetingId = meetingId,
+            sampleRate = sampleRate,
+            channels = channels,
+            bitRate = 64_000,
+            mime = "audio/mp4a-latm",
+            aacProfile = 2,
+            startedAtUtcMs = startedAt,
+            zoneId = zone,
+            frameCount = transcoded.frameCount,
+            durationMs = pcmDuration,
+            csd0 = null,
+            accountId = ServiceLocator.settings.accountId,
+            rootFolderId = ServiceLocator.settings.rootFolderId,
+            completed = true
+        )
+
+        val muxed = RecordingMuxer.mux(context, meetingId, meta, journal)
+        if (!muxed.ok) return SessionResult.Failed(muxed.error ?: "muxowanie nie powiodło się")
+
+        val saved = persist(context, meetingId, meta, muxed.path, muxed.sizeBytes, muxed.durationMs, peak <= 0)
+        if (!saved) return SessionResult.Failed("zapis wpisu nie powiódł się")
+
+        journal.delete()
+        dir.deleteRecursively()
+        return SessionResult.Imported(meetingId)
+    }
+
+    private suspend fun persist(
+        context: Context,
+        meetingId: String,
+        meta: RecordingMeta,
+        audioPath: String?,
+        sizeBytes: Long,
+        durationMs: Long,
+        silent: Boolean
+    ): Boolean {
+        return try {
+            val db = ServiceLocator.db
+            val settings = ServiceLocator.settings
+            val startUtcMs = if (meta.startedAtUtcMs > 0L) {
+                meta.startedAtUtcMs
+            } else {
+                (System.currentTimeMillis() - durationMs).coerceAtLeast(0L)
+            }
+            val zone = meta.zoneId.ifBlank { ZoneId.systemDefault().id }
+            val duration = durationMs.coerceAtLeast(1L)
+            val endUtcMs = startUtcMs + duration
+            val localDate = runCatching {
+                Instant.ofEpochMilli(startUtcMs).atZone(ZoneId.of(zone)).toLocalDate().toString()
+            }.getOrElse {
+                Instant.ofEpochMilli(startUtcMs).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+            }
+            val now = System.currentTimeMillis()
+
+            db.withTransaction {
+                val existing = db.meetingDao().byId(meetingId)
+                if (existing == null) {
+                    db.meetingDao().upsert(
+                        MeetingEntity(
+                            id = meetingId,
+                            accountId = meta.accountId ?: settings.accountId,
+                            rootFolderId = meta.rootFolderId ?: settings.rootFolderId,
+                            startUtcMs = startUtcMs,
+                            endUtcMs = endUtcMs,
+                            zoneId = zone,
+                            localStartDate = localDate,
+                            durationMs = duration,
+                            topic = null,
+                            topicMode = TopicMode.NONE.name,
+                            interrupted = silent,
+                            createdAt = now,
+                            updatedAt = now,
+                            baseName = null,
+                            dayFolderId = null,
+                            summaryFileId = null,
+                            kind = MeetingKind.CALL.name
+                        )
+                    )
+                } else {
+                    db.meetingDao().update(
+                        existing.copy(
+                            durationMs = duration,
+                            endUtcMs = endUtcMs,
+                            kind = MeetingKind.CALL.name,
+                            interrupted = existing.interrupted || silent,
+                            updatedAt = now
+                        )
+                    )
+                }
+
+                if (audioPath != null) {
+                    val file = db.fileDao().one(meetingId, FileRole.AUDIO.name)
+                    db.fileDao().upsert(
+                        MeetingFileEntity(
+                            meetingId = meetingId,
+                            role = FileRole.AUDIO.name,
+                            driveFileId = file?.driveFileId,
+                            parentId = file?.parentId,
+                            version = file?.version,
+                            sizeBytes = sizeBytes,
+                            sha256 = file?.sha256,
+                            localPath = audioPath,
+                            nameMode = file?.nameMode ?: NameMode.INHERIT.name,
+                            displayName = file?.displayName,
+                            linkedAt = file?.linkedAt ?: now,
+                            verifiedAt = file?.verifiedAt,
+                            origin = "RECORDED",
+                            absent = false
+                        )
+                    )
+                }
+            }
+            true
+        } catch (t: Throwable) {
+            Log.e("Szuflada", "Import rozmowy $meetingId: wpis nie powstał", t)
+            false
+        }
+    }
+
+    /** Identyfikator wyprowadzony z nazwy sesji — ten sam przy każdym powtórzonym imporcie. */
+    internal fun meetingIdFor(sessionName: String): String = "call-${sanitize(sessionName)}"
+
+    private fun sanitize(name: String): String =
+        name.trim().replace(Regex("[^A-Za-z0-9._-]"), "-").ifBlank { "sesja" }
+
+    private fun readSidecar(file: File): JSONObject? = runCatching {
+        if (!file.isFile) null else JSONObject(file.readText(Charsets.UTF_8))
+    }.getOrNull()
+
+    /** Czas startu: z `call.json`, a gdy go brak — z nazwy sesji `yyyyMMdd_HHmmss`. */
+    internal fun startedAtOf(sessionName: String, sidecarStartedAt: Long): Long {
+        if (sidecarStartedAt > 0L) return sidecarStartedAt
+        val match = Regex("(\\d{8})_(\\d{6})").find(sessionName) ?: return 0L
+        val date = match.groupValues[1]
+        val time = match.groupValues[2]
+        val parsed = runCatching {
+            java.time.LocalDateTime.of(
+                date.substring(0, 4).toInt(),
+                date.substring(4, 6).toInt(),
+                date.substring(6, 8).toInt(),
+                time.substring(0, 2).toInt(),
+                time.substring(2, 4).toInt(),
+                time.substring(4, 6).toInt()
+            ).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.getOrNull()
+        return parsed ?: 0L
+    }
+}

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.work.Configuration
 import pl.teczar.szuflada.data.SzufladaDatabase
 import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.call.CallImporter
 import pl.teczar.szuflada.drive.DriveSyncScheduler
 import pl.teczar.szuflada.rec.RecordingRepository
 
@@ -14,6 +15,8 @@ class SzufladaApp : Application(), Configuration.Provider {
         ServiceLocator.init(this)
         DriveSyncScheduler.schedulePeriodic(this)
         RecordingRepository.recoverInterruptedSessions(this)
+        // Rozmowy nagrane przez demona leżą na pamięci współdzielonej — wciągamy je do biblioteki.
+        CallImporter.importPending(this)
     }
 
     override val workManagerConfiguration: Configuration
