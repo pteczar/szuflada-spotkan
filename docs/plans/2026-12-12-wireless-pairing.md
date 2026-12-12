@@ -149,5 +149,16 @@ Everything below was measured on the Motorola `ZY22FD4CSR`, release build, with 
 | Probe scaffolding | `TlsProbe`, `NsdProbe`, `PortScanProbe`, `CallSourceProbe` and their marker branches are gone from the APK. | Release build contains no code path triggered by a file in shared storage. |
 | Junk sessions | A session directory with no audio older than an hour is deleted at import instead of being counted as a failure forever. | Eleven leftover directories were removed; the new rule drops a recreated one on the next start with no error line. |
 
-Still open: certificate pinning for adbd, “refuse to arm in debuggable builds”, and the degraded
-split of long recordings.
+Still open: “refuse to arm in debuggable builds” and the degraded split of long recordings.
+
+### Certificate pinning: measured impossible on this device
+
+The review asked for a pinned adbd certificate. Implemented, then measured: `adbd` presents a
+**different certificate on every connection**. Three consecutive arm attempts produced three
+different SHA-256 values (`E4A4C9F9…`, `62B0780A…`, `FE0B41D4…`), so the pin never matched on the
+second connect and — because the release build no longer falls back to `5555` — arming failed with
+“certyfikat debugowania telefonu się zmienił”. The pin was reverted and the finding written into
+`LocalAdb.connectWireless`. What still holds: the socket goes to `127.0.0.1` only, the peer must
+speak the ADB binary protocol and answer `STLS`, and the session is only useful if our key is
+already authorized in `adb_keys`. A fake adbd on loopback could at most *accept* our commands; it
+cannot read the phone or our data.
