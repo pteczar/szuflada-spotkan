@@ -146,6 +146,23 @@ fun SettingsScreen(
             )
 
             DividerSoft()
+            Text("Nagrywanie rozmów", style = MaterialTheme.typography.titleMedium)
+            MetaText(
+                "Rozmowy nagrywa proces uruchamiany przez powłokę telefonu. Umożliwia to klucz " +
+                    "aplikacji — ten sam, który widać w oknie „Zezwól na debugowanie USB”."
+            )
+            MetaText(
+                state.callKeyFingerprint?.let { "Odcisk klucza: $it" }
+                    ?: "Brak klucza — pierwsze uzbrojenie go utworzy."
+            )
+            SecondaryAction("Odwołaj dostęp powłoki", { vm.revokeCallAccess() })
+            SecondaryAction(
+                "Otwórz opcje programisty",
+                { (context as? Activity)?.let { vm.openDeveloperSettings(it) } }
+            )
+            state.callRevokedMessage?.let { MetaText(it) }
+
+            DividerSoft()
             Text("Uprawnienia", style = MaterialTheme.typography.titleMedium)
             MetaText(
                 "Aplikacja prosi o pełny dostęp do Dysku, ponieważ potrzebuje: ostatnio otwieranych plików " +

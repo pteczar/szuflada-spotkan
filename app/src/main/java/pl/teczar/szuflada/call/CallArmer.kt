@@ -202,6 +202,20 @@ object CallArmer {
 
     /** Nazwa procesu demona widoczna w `ps` — po niej sprawdzamy, czy naprawdę wstał. */
     private const val DAEMON_NAME = "szuflada-call"
+
+    /** Ta sama nazwa dla miejsc, które muszą ubić demona przy odwoływaniu dostępu. */
+    fun daemonName(): String = DAEMON_NAME
+
+    /**
+     * Czy debugowanie bezprzewodowe jest włączone. Po restarcie telefon ustawia tu 0 (zmierzone),
+     * a aplikacja nie może tego włączyć sama — wymaga to dotknięcia w ustawieniach.
+     */
+    fun wirelessDebuggingOn(context: Context): Boolean = runCatching {
+        android.provider.Settings.Global.getInt(
+            context.contentResolver,
+            "adb_wifi_enabled"
+        ) == 1
+    }.getOrDefault(false)
     private const val KEY_ARMED = "armed_session"
     private const val STOP_TIMEOUT_MS = 120_000L
     // Demon pisze `TICK` co 5 s; 15 s daje dwa spóźnione znaki życia, zanim uznamy go za martwego.

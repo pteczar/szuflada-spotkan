@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import pl.teczar.szuflada.data.ServiceLocator
+import pl.teczar.szuflada.call.CallKeys
 import pl.teczar.szuflada.drive.AuthState
 
 data class SettingsUiState(
@@ -18,7 +19,9 @@ data class SettingsUiState(
     val folderName: String? = null,
     val notesExportName: String? = null,
     val needsReconnect: Boolean = false,
-    val reason: String? = null
+    val reason: String? = null,
+    val callKeyFingerprint: String? = null,
+    val callRevokedMessage: String? = null
 )
 
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
@@ -31,10 +34,28 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             connected = drive.hasToken,
             email = settings.accountEmail,
             folderName = settings.rootFolderName,
-            notesExportName = settings.notesExportFolderName ?: settings.notesExportFolderId
+            notesExportName = settings.notesExportFolderName ?: settings.notesExportFolderId,
+            callKeyFingerprint = CallKeys.fingerprint(getApplication())
         )
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
+
+    /** Kasuje klucz aplikacji i kończy demona — jedyny sposób odebrania sobie dostępu powłoki. */
+    fun revokeCallAccess() {
+        viewModelScope.launch {
+            val message = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CallKeys.revoke(getApplication())
+            }
+            _state.value = _state.value.copy(
+                callRevokedMessage = message,
+                callKeyFingerprint = CallKeys.fingerprint(getApplication())
+            )
+        }
+    }
+
+    fun openDeveloperSettings(activity: Activity) {
+        runCatching { activity.startActivity(CallKeys.developerSettingsIntent()) }
+    }
 
     init {
         // Ekran musi reagować na wynik logowania, a nie tylko na kliknięcie „Połącz":
