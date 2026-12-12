@@ -8,8 +8,8 @@ oauth.properties
 .idea/
 .DS_Store
 
-# Artefakty budowania i logi — w repo tylko źródła. Wydania idą przez GitHub Releases.
-wydanie/*.apk
-wydanie/*.apk.sha256
+# Build artifacts and logs: the repository holds sources only. Releases go through GitHub Releases.
+release/*.apk
+release/*.apk.sha256
 *.aab
 desktop/watcher.log

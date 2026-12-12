@@ -1,18 +1,18 @@
-# Kontrakt implementacyjny — Szuflada spotkań
+# Implementation contract — Szuflada spotkań
 
-Dokument dla wszystkich modułów. Obowiązuje w repo `szuflada-e2e/repo`.
-Wymagania: `../docs/BRIEF.md`, `../docs/PLAN-WDROZENIA.md`, `../docs/DESIGN-SYSTEM.md`, `../docs/ODBIOR-E2E.md`.
+Document for all modules. In force in the repo `szuflada-e2e/repo`.
+Requirements: `../docs/BRIEF.md`, `../docs/ROLLOUT-PLAN.md`, `../docs/DESIGN-SYSTEM.md`, `../docs/ACCEPTANCE-E2E.md`.
 
-## Fakty o projekcie
+## Project facts
 
-- Kotlin 2.1.0, AGP 8.10.1, Gradle 8.14.3, JDK 17 target (JDK 21 uruchamia build).
+- Kotlin 2.1.0, AGP 8.10.1, Gradle 8.14.3, JDK 17 target (JDK 21 runs the build).
 - Compose (BOM 2025.01.00), Material3, Room 2.6.1 + KSP, WorkManager 2.10.0, Media3 1.5.1, OkHttp 4.12.0.
 - `applicationId = pl.teczar.szuflada`, `minSdk 30`, `targetSdk 35`, `compileSdk 36`, `versionCode 1`, `versionName 1.0.0`.
-- Pakiet bazowy: `pl.teczar.szuflada`. Podpakiety: `data`, `rec`, `drive`, `text`, `playback`, `ui`.
-- Język UI i komentarzy: polski. Nazwy klas/API po angielsku.
-- **Zakaz**: wywołań modeli AI/LLM, telemetrii, wysyłania treści spotkań gdziekolwiek poza Dysk użytkownika, sekretów w źródłach, modyfikacji `build.gradle.kts` bez zgody integratora, edycji plików poza własnym pakietem.
+- Base package: `pl.teczar.szuflada`. Subpackages: `data`, `rec`, `drive`, `text`, `playback`, `ui`.
+- UI and comment language: Polish. Class/API names in English.
+- **Forbidden**: calls to AI/LLM models, telemetry, sending meeting content anywhere other than the user's Drive, secrets in sources, modifying `build.gradle.kts` without the integrator's consent, editing files outside one's own package.
 
-## Model danych (gotowy, `data/`)
+## Data model (ready, `data/`)
 
 `LibraryEntity(accountId, email, rootFolderId, rootFolderName, createdAt)`
 `MeetingEntity(id, accountId, rootFolderId, startUtcMs, endUtcMs, zoneId, localStartDate, durationMs, topic, topicMode, interrupted, createdAt, updatedAt, baseName, dayFolderId, summaryFileId)`
@@ -23,61 +23,61 @@ Wymagania: `../docs/BRIEF.md`, `../docs/PLAN-WDROZENIA.md`, `../docs/DESIGN-SYST
 `PdfSuggestionEntity(meetingId, pdfFileId, proposedTopic, decision, decidedAt)`
 `PendingImportEntity(id, meetingId, localPath, displayName, mimeType, createdAt, state, lastError)`
 
-DAO: `libraryDao, meetingDao, fileDao, segmentDao, operationDao, playbackDao, pdfSuggestionDao, pendingImportDao` w `SzufladaDatabase`.
-Dostęp: `ServiceLocator.db`, `ServiceLocator.settings`, `ServiceLocator.drive` (po `ServiceLocator.init(context)`).
+DAOs: `libraryDao, meetingDao, fileDao, segmentDao, operationDao, playbackDao, pdfSuggestionDao, pendingImportDao` in `SzufladaDatabase`.
+Access: `ServiceLocator.db`, `ServiceLocator.settings`, `ServiceLocator.drive` (after `ServiceLocator.init(context)`).
 
-## Nazwy plików (F04) — `text/NameBuilder.kt`
+## File names (F04) — `text/NameBuilder.kt`
 
-Baza: `<data startu>_<HH-mm>_<HH-mm>`; po północy `<data startu>_<HH-mm>_<data końca>_<HH-mm>`.
-Z tematem: `" — "` + temat. Bez tematu: bez separatora i tematu.
-Przykłady: `2026-12-04_10-00_10-45 — Plan wyjazdu`, `2026-12-04_23-50_2026-12-05_00-15`.
-Strefa: `zoneId` z początku nagrania; powtórzona godzina przy zmianie czasu rozróżniona przez `zoneId` w danych, nie w nazwie.
-Polskie znaki zachowane. Znaki niedozwolone w Windows/macOS (`\ / : * ? " < > |` oraz końcowe kropki/spacje) zastępowane `-`; temat przycinany do 80 znaków.
-Kolizje: sekundy `_ss`, potem `_2`, `_3`… nigdy nadpisanie.
+Base: `<data startu>_<HH-mm>_<HH-mm>`; after midnight `<data startu>_<HH-mm>_<data końca>_<HH-mm>`.
+With a topic: `" — "` + topic. Without a topic: no separator and no topic.
+Examples: `2026-12-04_10-00_10-45 — Plan wyjazdu`, `2026-12-04_23-50_2026-12-05_00-15`.
+Zone: `zoneId` from the start of the recording; the hour repeated at a daylight-saving change distinguished by `zoneId` in the data, not in the name.
+Polish characters preserved. Characters not allowed in Windows/macOS (`\ / : * ? " < > |` and trailing dots/spaces) replaced with `-`; the topic trimmed to 80 characters.
+Collisions: seconds `_ss`, then `_2`, `_3`… never an overwrite.
 
-## Transkrypt (F07) — `text/TranscriptParser.kt`
+## Transcript (F07) — `text/TranscriptParser.kt`
 
-Obsługiwane wiersze:
+Supported lines:
 - `[00:12:34.500] tekst`
 - `[00:12:34.500 --> 00:12:37.200] tekst`
 - `[00:12:34] tekst`, `[12:34] tekst`
-- wiersz bez znacznika → segment bez czasu (tekst czytelny, bez skoku)
-BOM UTF-8, CRLF/LF. Znacznik niepoprawny lub czas > długości audio → segment bez czasu.
-`searchText`: małe litery, bez diakrytyków (ą→a, ć→c, ę→e, ł→l, ń→n, ó→o, ś→s, ź/ż→z), białe znaki sklejone.
+- a line without a marker → a segment without time (text readable, no jump)
+UTF-8 BOM, CRLF/LF. An invalid marker or a time > the audio length → a segment without time.
+`searchText`: lowercase, without diacritics (ą→a, ć→c, ę→e, ł→l, ń→n, ó→o, ś→s, ź/ż→z), whitespace collapsed.
 
-## Cytaty (F11) — `text/QuoteSelector.kt`
+## Quotes (F11) — `text/QuoteSelector.kt`
 
-Deterministycznie 3–5 cytatów (krótki tekst: mniej), dosłownych, chronologicznie, bez powtórzeń, z różnych tercji rozmowy. Punktacja: powtarzalne słowa istotne (bez listy polskich stopwords), długość 40–220 znaków preferowana, kara za duplikaty tokenów z już wybranych, remis → wcześniejszy. Cytat bez poprawnego czasu nadal pokazywany (bez akcji skoku).
+Deterministically 3–5 quotes (short text: fewer), verbatim, chronologically, without repetitions, from different thirds of the conversation. Scoring: recurring words matter (without a Polish stopwords list), length 40–220 characters preferred, a penalty for duplicate tokens with already selected quotes, a tie → the earlier one. A quote without a valid time is still shown (without a jump action).
 
-## Szukanie (F12) — `text/SearchIndex.kt`
+## Search (F12) — `text/SearchIndex.kt`
 
-Normalizacja jak `searchText`. Zapytanie znalezione także bez diakrytyków i niezależnie od wielkości liter. Zakres dat włącznie po `localStartDate`.
+Normalization as in `searchText`. A query is found also without diacritics and regardless of letter case. Date ranges inclusive by `localStartDate`.
 
-## Napisy na Dysku
+## Names on Drive
 
-Folder dnia: `<rootFolderId>/<yyyy-MM-dd>` (lokalna data początku). Nazwa folderu dokładnie ISO. Pliki:
+Day folder: `<rootFolderId>/<yyyy-MM-dd>` (local start date). The folder name exactly ISO. Files:
 `<baza>.m4a`, `<baza>.txt`, `<baza>.pdf`, `<baza>.podsumowanie.md`.
-Jedno spotkanie = jedna baza; zmiana tematu zmienia nazwy audio, podsumowania i tych załączników, których `nameMode == INHERIT`.
+One meeting = one base; changing the topic changes the names of the audio, the summary and those attachments whose `nameMode == INHERIT`.
 
-## Kolejka i idempotencja (F05/F13)
+## Queue and idempotency (F05/F13)
 
-Każda operacja zdalna ma `operationId` (UUID), `stage` ∈ `PENDING|UPLOADING|VERIFYING|DONE|FAILED`, `attempts`, `nextAttemptAtMs`.
-Przed wysłaniem zapisz `driveFileId` z `files.generateIds` w `MeetingFileEntity` — ponowienie używa tego samego ID.
-Weryfikacja: `files.get(id, fields=id,parents,trashed,size,version,md5Checksum)` + ponowny odczyt SHA-256 strumieniem, porównanie z lokalnym. Dopiero potem wolno usunąć roboczą kopię.
-Błędy przejściowe (408/429/5xx, brak sieci) → retry z backoffem (honor `Retry-After`); 401 → odśwież token; 403/404/409 → stan `FAILED` z akcją użytkownika.
+Every remote operation has `operationId` (UUID), `stage` ∈ `PENDING|UPLOADING|VERIFYING|DONE|FAILED`, `attempts`, `nextAttemptAtMs`.
+Before uploading, save the `driveFileId` from `files.generateIds` in `MeetingFileEntity` — a retry uses the same ID.
+Verification: `files.get(id, fields=id,parents,trashed,size,version,md5Checksum)` + a re-read of SHA-256 as a stream, comparison with the local one. Only then is it allowed to delete the working copy.
+Transient errors (408/429/5xx, no network) → retry with backoff (honor `Retry-After`); 401 → refresh the token; 403/404/409 → state `FAILED` with a user action.
 
-## API modułów
+## Module APIs
 
-### rec (właściciel: agent audio)
+### rec (owner: audio agent)
 `RecordingRepository`: `recoverInterruptedSessions(context)`, `start(context): StartResult`, `stop(context)`, `addTopic(meetingId)`, `state: StateFlow<RecordingUiState>`, `controller(context): RecordingController`.
-Wymagania: `AudioRecord` + `MediaCodec` AAC-LC mono 48 kHz/64 kb/s (negocjowane), dziennik ramek ADTS na dysku, `MediaMuxer` przy Stop, atomowa zmiana nazwy, odzysk po zimnym starcie z oznaczeniem `interrupted`, powiadomienie z **Stop** i **Dodaj temat`, blokada drugiej sesji, `RECORD_AUDIO` + `POST_NOTIFICATIONS`.
+Requirements: `AudioRecord` + `MediaCodec` AAC-LC mono 48 kHz/64 kb/s (negotiated), an ADTS frame log on disk, `MediaMuxer` on Stop, an atomic rename, recovery after a cold start with the `interrupted` flag, a notification with **Stop** and **Dodaj temat**, blocking of a second session, `RECORD_AUDIO` + `POST_NOTIFICATIONS`.
 
-### drive (właściciel: agent synchronizacji)
+### drive (owner: synchronization agent)
 `DriveRepository`: `isConfigured`, `hasToken`, `authState: StateFlow<AuthState>`, `connect(activity)`, `disconnect()`, `pickFolder(activity)`, `refreshLibrary()`, `uploadPending()`, `pin(meetingId)`, `unpin(meetingId)`, `openStream(fileId, rangeStart): InputStream`, `scanDayFolder(date)`, `moveIntoMeeting(fileId, meetingId, nameMode)`, `applyTopic(meetingId)`.
-OAuth: Authorization Code + PKCE, redirect `com.googleusercontent.apps.<id>:/oauth2redirect` przez Custom Tabs; brak GMS nie może blokować. Tokeny w `Settings`. Zakresy `drive` + `drive.appdata`.
+OAuth: Authorization Code + PKCE, redirect `com.googleusercontent.apps.<id>:/oauth2redirect` via Custom Tabs; the absence of GMS must not block. Tokens in `Settings`. Scopes `drive` + `drive.appdata`.
 
-### text (właściciel: agent treści)
-`NameBuilder`, `TranscriptParser`, `QuoteSelector`, `SearchIndex`, `SummaryBuilder` (treść `.podsumowanie.md`), `AutoLink` (reguły F08).
+### text (owner: content agent)
+`NameBuilder`, `TranscriptParser`, `QuoteSelector`, `SearchIndex`, `SummaryBuilder` (content of `.podsumowanie.md`), `AutoLink` (F08 rules).
 
-### UI (właściciele: agent listy, agent karty)
-Compose, motyw `SzufladaTheme`, kolory z `ui/theme/Theme.kt`. Wszystkie teksty po polsku. Cele dotykowe ≥48 dp, treść czytelna w skali 200%, brak animacji tła.
+### UI (owners: list agent, card agent)
+Compose, theme `SzufladaTheme`, colors from `ui/theme/Theme.kt`. All texts in Polish. Touch targets ≥48 dp, content readable at 200% scale, no background animations.

@@ -1,32 +1,32 @@
-Jesteś architektem aplikacji mobilnych. Nie używaj narzędzi. Odpowiedz planem po polsku, maks. 1100 słów, lista punktów.
+You are a mobile application architect. Do not use tools. Answer with a plan in Polish, max. 1100 words, bullet list.
 
-# Kontekst produktu
-"Szuflada spotkań" — Android (Kotlin, Compose, Room, Media3, minSdk 30, targetSdk 35). Nagrywa spotkania, wysyła na prywatny Google Drive użytkownika do <biblioteka>/<yyyy-MM-dd>/<nazwa>.m4a, odbiera TXT z desktopowego Whispera, pokazuje transkrypt, cytaty, podsumowanie, PDF notatki. Dziś: 51 plików Kotlin, ~12 500 linii. Działa na czytniku E-ink BOOX Note Air5 C (Android 15, rysik) i Motorocli.
+# Product context
+"Szuflada spotkań" — Android (Kotlin, Compose, Room, Media3, minSdk 30, targetSdk 35). Records meetings, sends them to the user's private Google Drive at <library>/<yyyy-MM-dd>/<name>.m4a, receives TXT from the desktop Whisper, shows the transcript, quotes, summary, PDF note. Today: 51 Kotlin files, ~12,500 lines. Runs on the E-ink reader BOOX Note Air5 C (Android 15, stylus) and Motorola.
 
-# Nowe wymaganie (duża funkcja)
-Odręczne notatki w aplikacji, zbliżone do oryginalnej aplikacji BOOX Notes:
-- notatnik "nieskończony" (canvas większy niż ekran, przewijanie/zoom),
-- wiele piór, grubości i kolorów, gumka (pikselowa i po pociągnięciu), warstwy,
-- zaznaczanie lasso i przenoszenie/skalowanie fragmentów,
-- wstawianie tekstu pisanego z klawiatury,
-- rozpoznawanie pisma → tekst, a potem wysyłka SMS-em i mailem,
-- automatyczne dodanie notatki do Drive tak jak plik odsłuchowy (przy spotkaniu).
+# New requirement (large feature)
+Handwritten notes in the app, close to the original BOOX Notes app:
+- "infinite" notebook (canvas larger than the screen, scrolling/zoom),
+- multiple pens, thicknesses and colours, eraser (pixel and stroke), layers,
+- lasso selection and moving/scaling of fragments,
+- inserting text typed from the keyboard,
+- handwriting recognition → text, then sending by SMS and e-mail,
+- automatic addition of the note to Drive just like the listening file (with the meeting).
 
-# Fakty z researchu (29.11.2026)
-- BOOX Notes ma: pióra (w tym Fountain i Calligraphy od firmware 4.1), gumki (pikselowa, po pociągnięciu, lasso, warstwa), warstwy, lasso z akcjami (tag, przesuwanie), kształty, szablony, wstawianie obrazów, "Convert to Text", Smart Lasso (AI), tagi, panel stron, Infinite Notes, Dual Notes (firmware 4.3, przeciąganie lasso między notatnikami), Talk Insights (AI z nagrań spotkań). To funkcje zamkniętego systemu.
-- Format `.note` BOOX jest zamknięty, ale istnieją reverse-engineered narzędzia (boox-note-parser, OnyxNoteRenderer, booxnotetosvg, boox-notes-sync) — brak oficjalnego API; brak gwarancji zgodności między wersjami firmware.
-- Android Ink API (androidx.ink) jest stabilne: 1.0.0 z 18.11.2026, 1.1.0-alpha12; niskie opóźnienie przez Jetpack Graphics, wsparcie rysika, zapis danych pociągnięć, eksport przez renderowanie po stronie JVM.
-- ML Kit Digital Ink Recognition: 300+ języków, rozpoznaje pociągnięcia (nie obraz), działa offline po pobraniu modelu; wsparcie polskiego niepotwierdzone w dokumentacji, którą sprawdzono — traktuj jako ryzyko.
-- Android SMS: SmsManager wymaga uprawnienia SEND_SMS; Google Play ogranicza to uprawnienie do aplikacji spełniających politykę (aplikacja jest sideloadowana, więc technicznie możliwe). E-mail: Intent ACTION_SENDTO z mailto:, bez uprawnień.
-- Ograniczenia projektu: zakaz wywołań LLM i telemetrii w aplikacji, brak sekretów w źródłach, brak zmian build.gradle.kts bez zgody, UI po polsku.
+# Research facts (29.11.2026)
+- BOOX Notes has: pens (including Fountain and Calligraphy from firmware 4.1), erasers (pixel, stroke, lasso, layer), layers, lasso with actions (tag, moving), shapes, templates, image insertion, "Convert to Text", Smart Lasso (AI), tags, page panel, Infinite Notes, Dual Notes (firmware 4.3, dragging lasso between notebooks), Talk Insights (AI from meeting recordings). These are features of a closed system.
+- The `.note` BOOX format is closed, but reverse-engineered tools exist (boox-note-parser, OnyxNoteRenderer, booxnotetosvg, boox-notes-sync) — no official API; no guarantee of compatibility between firmware versions.
+- Android Ink API (androidx.ink) is stable: 1.0.0 from 18.11.2026, 1.1.0-alpha12; low latency through Jetpack Graphics, stylus support, saving of stroke data, export by rendering on the JVM side.
+- ML Kit Digital Ink Recognition: 300+ languages, recognizes strokes (not an image), works offline after downloading the model; Polish support unconfirmed in the documentation that was checked — treat it as a risk.
+- Android SMS: SmsManager requires the SEND_SMS permission; Google Play restricts this permission to apps meeting the policy (the app is sideloaded, so technically possible). E-mail: Intent ACTION_SENDTO with mailto:, no permissions.
+- Project limitations: no LLM calls and no telemetry in the app, no secrets in the sources, no changes to build.gradle.kts without consent, UI in Polish.
 
-# Czego oczekuję
-1. Architektura: format zapisu pociągnięć (własny JSON/protobuf vs PDF jako źródło prawdy), model warstw, współrzędne canvasa, undo/redo, eksport do PDF/PNG, rozmiar danych i wydajność na E-ink.
-2. Zakres edytora w fazach: co jest MVP, co można odłożyć, czego nie budować wcale (np. zamiast własnego OCR — integracja z BOOX przez udostępnianie).
-3. Integracja ze spotkaniem: powiązanie notatki z nagraniem, nazewnictwo plików, wysyłka na Drive przez istniejący potok (kolejka operacji, idempotencja, wersjonowanie).
-4. OCR: ML Kit vs BOOX "Convert to Text" vs model lokalny; co z polskim; jak obsłużyć błąd i edycję wyniku.
-5. SMS i e-mail: uprawnienia, ograniczenia OEM/Play, UX potwierdzenia wysyłki.
-6. Szacunek pracy: w osobodniach dla doświadczonego dewelopera, z rozbiciem na fazy, oraz ile to jest względem obecnej aplikacji (12,5 tys. linii). Podaj przedział i założenia.
-7. Ryzyka i miejsca, gdzie proponujesz świadomie nie spełnić wymagania (np. "infinity" vs strony A4) — powiedz wprost, z uzasadnieniem.
+# What I expect
+1. Architecture: stroke save format (own JSON/protobuf vs PDF as the source of truth), layer model, canvas coordinates, undo/redo, export to PDF/PNG, data size and performance on E-ink.
+2. Editor scope in phases: what is MVP, what can be deferred, what not to build at all (e.g. instead of own OCR — integration with BOOX via sharing).
+3. Integration with the meeting: linking the note to the recording, file naming, sending to Drive through the existing pipeline (operation queue, idempotency, versioning).
+4. OCR: ML Kit vs BOOX "Convert to Text" vs local model; what about Polish; how to handle an error and editing of the result.
+5. SMS and e-mail: permissions, OEM/Play restrictions, send confirmation UX.
+6. Work estimate: in person-days for an experienced developer, broken down by phases, and how much that is relative to the current application (12.5 thousand lines). Give a range and assumptions.
+7. Risks and places where you propose to consciously not meet the requirement (e.g. "infinity" vs A4 pages) — say it outright, with justification.
 
-Odpowiedź bez wstępów, punkty, konkretne nazwy klas/plików, bez ogólników.
+Answer without introductions, bullet points, concrete class/file names, no generalities.

@@ -1,326 +1,308 @@
-# Transkrybuj nagranie — lokalny Whisper dla Windows i macOS
+# Transcribe recording — local Whisper for Windows and macOS
 
-> **Status tego wydania:** obsługiwany i sprawdzony jest **Windows**. Wersja macOS jest
-> przygotowana przyszłościowo (`macos/`), ale nie została uruchomiona na Macu — nie traktuj jej
-> jako zweryfikowanej.
+> **Status of this release:** **Windows** is supported and tested. The macOS part is prepared for the
+> future (`macos/`) but has never been run on a Mac — do not treat it as verified.
 
-Narzędzie desktopowe do akcji **Transkrybuj nagranie**: wskazujesz plik `.m4a`
-nagrany przez aplikację Szuflada, a lokalny model Whisper tworzy obok niego
-plik `<ta sama nazwa bazowa>.txt` w UTF-8 bez BOM, z jednym segmentem na
-wiersz:
+Desktop tool for the **Transkrybuj nagranie** action: you point it at an `.m4a` file recorded by the
+Szuflada app and a local Whisper model writes `<same base name>.txt` next to it, UTF-8 without BOM,
+one segment per line:
 
 ```text
 [00:00:00.000] Ustalmy godzinę powrotu.
 [00:00:03.480] Dobrze, sprawdzę rozkład jazdy.
 ```
 
-Audio i tekst nie są wysyłane do żadnej usługi. Transkrypcja odbywa się na
-komputerze użytkownika. APK na tablecie/telefonie nie wykonuje transkrypcji.
+Audio and text are never sent to any service. Transcription runs on the user's computer. The APK on
+the tablet or phone does not transcribe.
 
-## Zawartość
+## Contents
 
-| Plik | Przeznaczenie |
+| File | Purpose |
 |---|---|
-| `whisper_transcribe.py` | wspólny skrypt CLI: walidacja M4A, Whisper, atomowy zapis TXT |
-| `windows/Transkrybuj nagranie.cmd` | launcher Windows dla „Wyślij do” i menu kontekstowego |
-| `windows/install-windows.ps1` | instalator Windows (bez administratora) |
-| `macos/Transkrybuj nagranie.command` | launcher macOS dla Findera/Quick Action |
-| `macos/install-macos.sh` | instalator macOS: `~/Library/Scripts/Szuflada` + Quick Action |
+| `whisper_transcribe.py` | shared CLI: M4A validation, Whisper, atomic TXT write |
+| `windows/Transkrybuj nagranie.cmd` | Windows launcher for "Send to" and the context menu |
+| `windows/install-windows.ps1` | Windows installer (no administrator rights) |
+| `macos/Transkrybuj nagranie.command` | macOS launcher for Finder/Quick Action |
+| `macos/install-macos.sh` | macOS installer: `~/Library/Scripts/Szuflada` + Quick Action |
 
-## Wymagania
+## Requirements
 
-- **Python 3.10+** (Windows: `py -3` lub `python`; macOS: `python3`).
-- **ffmpeg** w `PATH`:
-  - Windows: np. build z <https://www.gyan.dev/ffmpeg/builds/>, katalog `bin`
-    dodany do `PATH`.
+- **Python 3.10+** (Windows: `py -3` or `python`; macOS: `python3`).
+- **ffmpeg** in `PATH`:
+  - Windows: for example a build from <https://www.gyan.dev/ffmpeg/builds/>, its `bin` directory
+    added to `PATH`.
   - macOS: `brew install ffmpeg`.
-  - faster-whisper używa PyAV, ale ffmpeg jest nadal zalecany i wymagany przez
-    openai-whisper oraz do diagnostyki.
-- **Jedna biblioteka Whisper**:
+  - faster-whisper uses PyAV, but ffmpeg is still recommended and required by openai-whisper and for
+    diagnostics.
+- **One Whisper library**:
   ```bash
   # Windows
   py -3 -m pip install --user faster-whisper
-  # lub
+  # or
   py -3 -m pip install --user openai-whisper
 
   # macOS
   python3 -m pip install --user faster-whisper
-  # lub
+  # or
   python3 -m pip install --user openai-whisper
   ```
-  Skrypt preferuje `faster-whisper` (`WhisperModel`), a gdy go brak — używa
-  `openai-whisper`. Wybrany backend jest wypisywany na początku pracy.
-- **Model**: domyślnie `small`. Do polskich nagrań dobre wyniki daje `medium`;
-  `small` jest szybszy i lżejszy. Model pobiera się jednorazowo przy pierwszym
-  uruchomieniu (z Hugging Face dla faster-whisper albo z OpenAI dla
-  openai-whisper). Audio nie jest przy tym wysyłane.
-- Miejsce na dysku: model `small` to kilkaset MB, `medium` około 1,5 GB.
+  The script prefers `faster-whisper` (`WhisperModel`) and falls back to `openai-whisper`. The chosen
+  backend is printed at the start.
+- **Model**: the default is now `large-v3` (it was `small` before 2026-12-11; `small` stays available
+  with `--model small`). `medium` gives good results on Polish; `large-v3` is the best on proper
+  names but needs about 1.6 GB of VRAM in int8 or roughly 3 GB of RAM on CPU. The model is downloaded
+  once on first run (from Hugging Face for faster-whisper, or from OpenAI for openai-whisper). Audio
+  is not uploaded during this.
+- Disk space: `small` is a few hundred MB, `medium` about 1.5 GB, `large-v3` about 2.9 GB.
 
-Sprawdzenie:
+Check:
 
 ```bash
 python desktop/whisper_transcribe.py --version
 ```
 
-Wynik pokazuje wersję Pythona, dostępność faster-whisper/openai-whisper oraz
-ścieżkę ffmpeg. `--version` nie wymaga pliku M4A.
+The output shows the Python version, faster-whisper/openai-whisper availability and the ffmpeg path.
+`--version` needs no M4A file.
 
-## Windows — instalacja
+## Windows — installation
 
-W folderze `desktop\windows`:
+In the `desktop\windows` folder:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1
 ```
 
-Instalator:
+The installer:
 
-1. kopiuje `Transkrybuj nagranie.cmd` i `whisper_transcribe.py` do
-   `%LOCALAPPDATA%\Szuflada`,
-2. tworzy skrót `Transkrybuj nagranie.lnk` w folderze „Wyślij do”
-   (`shell:sendto`),
-3. dodaje wpis `Transkrybuj nagranie (Szuflada)` do menu kontekstowego plików
-   `.m4a` w `HKCU\Software\Classes\SystemFileAssociations\.m4a\shell\...`,
-4. wypisuje wykrytego Pythona, ffmpeg i dalsze kroki.
+1. copies `Transkrybuj nagranie.cmd` and `whisper_transcribe.py` to `%LOCALAPPDATA%\Szuflada`,
+2. creates a `Transkrybuj nagranie.lnk` shortcut in the "Send to" folder (`shell:sendto`),
+3. adds a `Transkrybuj nagranie (Szuflada)` entry to the `.m4a` context menu under
+   `HKCU\Software\Classes\SystemFileAssociations\.m4a\shell\...`,
+4. prints the detected Python, ffmpeg and the next steps.
 
-Wszystko działa w profilu użytkownika — **bez uprawnień administratora**.
-W Windows 11 klasyczny wpis może być widoczny pod **Pokaż więcej opcji**.
+Everything runs in the user profile — **no administrator rights**. On Windows 11 the classic entry
+may appear under **Show more options**.
 
-Jeśli chcesz pominąć menu kontekstowe i zostawić tylko „Wyślij do”:
+To skip the context menu and keep only "Send to":
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1 -NoContextMenu
 ```
 
-Deinstalacja:
+Uninstall:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1 -Uninstall
 ```
 
-### Użycie na Windows
+### Using it on Windows
 
-1. Kliknij plik `.m4a` prawym przyciskiem.
-2. Wybierz **Wyślij do → Transkrybuj nagranie** albo
-   **Transkrybuj nagranie (Szuflada)**.
-3. Poczekaj. Przy błędzie okno zostanie otwarte i pokaże komunikat po polsku
-   oraz kod wyjścia. Przy sukcesie okno zamyka się po zakończeniu.
+1. Right-click an `.m4a` file.
+2. Choose **Send to → Transkrybuj nagranie** or **Transkrybuj nagranie (Szuflada)**.
+3. Wait. On failure a window opens with the message in Polish and the exit code. On success the window
+   closes when done.
 
-Launcher przekazuje ścieżkę jako osobny argument procesu, w cudzysłowie, bez
-zmiany znaków. Działają spacje, polskie litery i długie myślniki „—”. Plik
-tymczasowy i docelowy TXT powstają w folderze nagrania.
+The launcher passes the path as a separate process argument, quoted, without altering characters.
+Spaces, Polish letters and long dashes "—" work. The temporary and target TXT files are created in the
+recording's folder.
 
-Uruchomienie z wiersza poleceń (np. z innym modelem):
+Running from the command line (for example with another model):
 
 ```bat
 cd /d "%LOCALAPPDATA%\Szuflada"
-py -3 whisper_transcribe.py "C:\Dysk Google\2026-12-04_10-00_10-45 — Plan.m4a" --model medium --compute-type int8
+py -3 whisper_transcribe.py "C:\Drive\2026-12-04_10-00_10-45 — Plan.m4a" --model medium --compute-type int8
 ```
 
-## macOS — instalacja
+## macOS — installation
 
-W folderze `desktop/macos`:
+In the `desktop/macos` folder:
 
 ```bash
 chmod +x install-macos.sh
 ./install-macos.sh
 ```
 
-Instalator:
+The installer:
 
-1. kopiuje launcher i skrypt do `~/Library/Scripts/Szuflada` i ustawia bit
-   wykonania na `.command`,
-2. tworzy Quick Action `~/Library/Services/Transkrybuj nagranie.workflow`
-   (Automator, akcja „Run Shell Script”, wejście jako argumenty),
-3. rejestruje workflow w Launch Services (`lsregister`) i sprawdza poprawność
-   plist (`plutil -lint`),
-4. wypisuje instrukcję i stan Pythona/ffmpeg.
+1. copies the launcher and script to `~/Library/Scripts/Szuflada` and sets the execute bit on
+   `.command`,
+2. creates the Quick Action `~/Library/Services/Transkrybuj nagranie.workflow` (Automator, "Run Shell
+   Script", input as arguments),
+3. registers the workflow in Launch Services (`lsregister`) and validates the plist (`plutil -lint`),
+4. prints instructions and the Python/ffmpeg state.
 
-### Użycie na macOS
+### Using it on macOS
 
-1. W Finderze zaznacz jeden lub kilka plików `.m4a`.
-2. Kliknij prawym przyciskiem → **Szybkie akcje** → **Transkrybuj nagranie**.
-3. Otworzy się Terminal z postępem; po zakończeniu okno czeka na Enter.
+1. In Finder select one or more `.m4a` files.
+2. Right-click → **Quick Actions** → **Transkrybuj nagranie**.
+3. Terminal opens with progress; when done the window waits for Enter.
 
-Można też dwukliknąć `~/Library/Scripts/Szuflada/Transkrybuj nagranie.command`.
-Bez argumentów pokaże systemowe okno wyboru pliku (filtr audio MPEG-4).
+You can also double-click `~/Library/Scripts/Szuflada/Transkrybuj nagranie.command`.
+Without arguments it shows the system file picker (MPEG-4 audio filter).
 
-Quick Action jest zarejestrowana dla typów `public.mpeg-4-audio` i
-`com.apple.m4a-audio`, więc pojawia się dla `.m4a` (także `.M4A`). Sam
-launcher dodatkowo sprawdza rozszerzenie i odrzuca inne pliki czytelnym
-komunikatem.
+The Quick Action is registered for `public.mpeg-4-audio` and `com.apple.m4a-audio`, so it appears for
+`.m4a` (also `.M4A`). The launcher itself additionally checks the extension and rejects other files
+with a readable message.
 
-### „Otwórz za pomocą”
+### "Open with"
 
-Quick Action jest dostępna w menu **Szybkie akcje** i można przypisać jej
-skrót klawiszowy w **Ustawienia systemowe → Klawiatura → Skróty → Usługi**.
-macOS nie traktuje pliku `.command` jako aplikacji dokumentowej, więc Finder
-zwykle nie pokazuje go w **Otwórz za pomocą → Inne** dla `.m4a`. Jeśli jednak
-będzie widoczny, można go wskazać; w praktyce do otwierania nagrań używaj
-Quick Action.
+The Quick Action is available under **Quick Actions** and can be given a keyboard shortcut in
+**System Settings → Keyboard → Shortcuts → Services**. macOS does not treat a `.command` file as a
+document app, so Finder usually does not list it under **Open with → Other** for `.m4a`. If it does
+appear, you can pick it; in practice use the Quick Action.
 
-Sam launcher można otworzyć przez **Otwórz za pomocą → Terminal** (albo
-dwuklik). Jeśli Quick Action nie jest widoczna: wyloguj się i zaloguj ponownie,
-uruchom `killall Finder` i sprawdź
-**Ustawienia systemowe → Prywatność i bezpieczeństwo → Rozszerzenia → Finder**.
+The launcher itself can be opened with **Open with → Terminal** (or a double-click). If the Quick
+Action is missing: log out and back in, run `killall Finder`, and check
+**System Settings → Privacy & Security → Extensions → Finder**.
 
-Deinstalacja:
+Uninstall:
 
 ```bash
 ./install-macos.sh --uninstall
 ```
 
-## Pliki z Dysku Google
+## Files from Google Drive
 
-Nagrania mogą leżeć w folderze synchronizowanym przez **Drive for desktop**.
-Zanim uruchomisz transkrypcję, plik musi być **pobrany lokalnie**:
+Recordings may live in a folder synced by **Drive for desktop**. Before transcribing, the file must be
+**downloaded locally**:
 
-- **Windows:** w Dysk Google kliknij plik prawym przyciskiem → **Dostępne
-  offline** (lub **Pobierz**). Poczekaj, aż zniknie ikona chmury. Rozmiar w
-  Eksploratorze musi być większy od zera.
-- **macOS:** w Dysk Google wybierz **Dostępne offline** i poczekaj na pełne
-  pobranie. Pliki File Provider mogą być widoczne, ale nie mieć lokalnej treści.
+- **Windows:** in Google Drive right-click the file → **Available offline** (or **Download**). Wait
+  until the cloud icon disappears. The size in Explorer must be greater than zero.
+- **macOS:** in Google Drive choose **Available offline** and wait for the full download. File
+  Provider files may be visible yet have no local content.
 
-Skrypt wykrywa typowe placeholdery: rozmiar 0 B, błąd otwarcia/odczytu,
-pierwsze 8 KB samych zer albo atrybut pliku w chmurze. Wtedy kończy się kodem
-**3** i wypisuje instrukcję ustawienia „Dostępne offline”. Nie tworzy ani nie
-nadpisuje TXT.
+The script detects the usual placeholders: 0 B size, an open/read error, the first 8 KB all zeros, or
+a cloud file attribute. It then exits with code **3** and prints the "Available offline" instruction.
+It never creates or overwrites the TXT.
 
-Po transkrypcji TXT powstaje w tym samym folderze Dysku i zostanie
-zsynchronizowany przez Drive for desktop. Jeśli folder jest tylko do odczytu
-(albo plik TXT jest otwarty w innym programie), zapis kończy się kodem **6**,
-a poprzedni TXT pozostaje nietknięty.
+After transcription the TXT appears in the same Drive folder and is synced by Drive for desktop. If
+the folder is read-only (or the TXT is open in another program), the write exits with code **6** and
+the previous TXT stays untouched.
 
-## Format wyniku i bezpieczeństwo zapisu
+## Output format and write safety
 
-- Jeden niepusty segment Whispera = jeden wiersz `[HH:MM:SS.mmm] tekst`.
-- Czas liczony od początku wskazanego pliku M4A, z pola `start` segmentu.
-- Puste segmenty są pomijane; wewnętrzne znaki nowej linii są sklejane spacją.
-- UTF-8 **bez BOM**, zakończenia linii LF, końcowy newline.
-- Zapis: `<baza>.txt.tmp-<pid>` w tym samym katalogu → `flush` → `fsync` →
-  ponowny odczyt i porównanie → `os.replace()` na `<baza>.txt` → `fsync`
-  katalogu (POSIX). Błąd przed podmianą usuwa tylko plik tymczasowy.
-- Jeśli model nie zwróci żadnego tekstu, TXT nie powstaje (kod 5) — dzięki
-  temu nie nadpisujemy dobrego wcześniejszego wyniku pustym plikiem.
-- Plik M4A nie jest modyfikowany.
+- One non-empty Whisper segment = one line `[HH:MM:SS.mmm] text`.
+- Time counted from the start of the given M4A, from the segment's `start` field.
+- Empty segments are skipped; internal newlines are joined with a space.
+- UTF-8 **without BOM**, LF line endings, trailing newline.
+- Write: `<base>.txt.tmp-<pid>` in the same directory → `flush` → `fsync` → read back and compare →
+  `os.replace()` onto `<base>.txt` → `fsync` the directory (POSIX). A failure before the swap removes
+  only the temporary file.
+- If the model returns no text, no TXT is created (code 5) — so a good earlier result is never
+  replaced with an empty file.
+- The M4A file is never modified.
 
-## Opcje CLI
+## CLI options
 
 ```text
-python whisper_transcribe.py ŚCIEŻKA.m4a [opcje]
+python whisper_transcribe.py PATH.m4a [options]
 
-  --model NAZWA        tiny, base, small, medium, large-v3 lub ścieżka
-                       (domyślnie small)
-  --language KOD       pl, en, ... albo auto (domyślnie pl)
-  --device URZĄDZENIE  auto, cpu, cuda (domyślnie auto)
-  --compute-type TYP   default, auto, int8, int8_float16, float16, float32
-                       (domyślnie default; openai-whisper ignoruje)
-  --dry-run            tylko walidacja pliku, bez modelu
-  --version            wersje i dostępność bibliotek
+  --model NAME         tiny, base, small, medium, large-v3 or a path
+                       (default large-v3)
+  --language CODE      pl, en, ... or auto (default auto)
+  --device DEVICE      auto, cpu, cuda (default auto)
+  --compute-type TYPE  default, auto, int8, int8_float16, float16, float32
+                       (default default; openai-whisper ignores it)
+  --dry-run            validate the file only, no model
+  --version            versions and library availability
 ```
 
-Przykłady:
+Examples:
 
 ```bash
-# Szybko na CPU
-python whisper_transcribe.py "nagranie — 04.12.m4a" --model small --compute-type int8
+# Fast on CPU
+python whisper_transcribe.py "recording — 04.12.m4a" --model small --compute-type int8
 
-# Lepsza jakość
-python whisper_transcribe.py "nagranie.m4a" --model medium
+# Better quality
+python whisper_transcribe.py "recording.m4a" --model medium
 
-# Tylko sprawdzenie ścieżki i placeholdera Dysku
-python whisper_transcribe.py "nagranie.m4a" --dry-run
+# Only check the path and the Drive placeholder
+python whisper_transcribe.py "recording.m4a" --dry-run
 ```
 
-## Kody wyjścia
+## Exit codes
 
-| Kod | Znaczenie |
+| Code | Meaning |
 |---|---|
-| 0 | sukces, `--dry-run` lub `--version` |
-| 2 | brak argumentów, złe argumenty, rozszerzenie inne niż `.m4a` |
-| 3 | plik nie istnieje / katalog / 0 B / placeholder lub brak odczytu |
-| 4 | brak biblioteki Whisper, błąd wczytania modelu, Python < 3.10 |
-| 5 | błąd dekodowania/transkrypcji albo brak tekstu |
-| 6 | błąd zapisu TXT (uprawnienia, plik zajęty, brak miejsca) |
-| 130 | przerwanie Ctrl+C; TXT nietknięty |
+| 0 | success, `--dry-run` or `--version` |
+| 2 | missing arguments, bad arguments, extension other than `.m4a` |
+| 3 | file does not exist / is a directory / 0 B / placeholder or unreadable |
+| 4 | no Whisper library, model load error, Python < 3.10 |
+| 5 | decode/transcription error or no text |
+| 6 | TXT write error (permissions, file busy, no space) |
+| 130 | Ctrl+C; TXT untouched |
 
-## Diagnostyka
+## Diagnostics
 
 ```bash
-# Co jest zainstalowane?
+# What is installed?
 python desktop/whisper_transcribe.py --version
 
-# Czy plik jest lokalny i ma poprawną nazwę?
-python desktop/whisper_transcribe.py "plik.m4a" --dry-run
+# Is the file local and correctly named?
+python desktop/whisper_transcribe.py "file.m4a" --dry-run
 
-# Czy Python widzi biblioteki?
+# Does Python see the libraries?
 py -3 -c "import faster_whisper; print(faster_whisper.__version__)"
 python3 -c "import whisper; print(whisper.__version__)"
 
-# Czy ffmpeg działa?
+# Does ffmpeg work?
 ffmpeg -version
 ```
 
-Typowe problemy:
+Common problems:
 
-- **„Brak działającej biblioteki Whisper”** — zainstaluj faster-whisper lub
-  openai-whisper tym samym Pythonem, którym uruchamiasz launcher. Na Windows
-  sprawdź `py -3 -m pip show faster-whisper`.
-- **„Plik ma 0 bajtów” / „same zera”** — nagranie nie jest pobrane z Dysku
-  Google. Ustaw „Dostępne offline” i poczekaj.
-- **Błąd modelu / brak sieci przy pierwszym uruchomieniu** — model nie jest
-  jeszcze w pamięci podręcznej. Połącz się z internetem na czas pobrania wag
-  albo wskaż lokalny katalog modelu w `--model`.
-- **Długo trwa** — `small` na CPU jest wolniejszy niż w czasie rzeczywistym;
-  użyj `--compute-type int8`, zamknij inne ciężkie programy, rozważ `medium`
-  tylko gdy potrzebna jest lepsza jakość.
-- **Polskie znaki w konsoli Windows są krzakami** — launcher ustawia
-  `chcp 65001` i `PYTHONUTF8=1`. Nie usuwaj tych linii. TXT i tak jest zawsze
-  UTF-8. Same komunikaty launchera `.cmd` są celowo bez diakrytyków (cmd.exe
-  gubi składnię przy UTF-8 w pliku wsadowym); komunikaty Pythona są pełne.
-- **macOS pyta o sterowanie Terminalem** — przy pierwszym uruchomieniu Quick
-  Action zezwól w oknie prywatności na sterowanie aplikacją Terminal. Bez tego
-  transkrypcja wykona się w tle, ale może nie otworzyć okna z postępem.
-- **Plik TXT jest zajęty** — zamknij Notatnik/edytor albo poczekaj, aż Drive
-  skończy synchronizację; uruchom ponownie.
+- **"No working Whisper library"** — install faster-whisper or openai-whisper with the same Python you
+  use to run the launcher. On Windows check `py -3 -m pip show faster-whisper`.
+- **"File is 0 bytes" / "all zeros"** — the recording is not downloaded from Google Drive. Set
+  "Available offline" and wait.
+- **Model error / no network on first run** — the model is not cached yet. Connect to the internet for
+  the weight download or point `--model` at a local directory.
+- **It takes long** — `small` on CPU is slower than real time; use `--compute-type int8`, close other
+  heavy programs, consider `medium` only when better quality is needed.
+- **Polish characters in the Windows console look like garbage** — the launcher sets `chcp 65001` and
+  `PYTHONUTF8=1`. Do not remove those lines. The TXT is always UTF-8 anyway. The `.cmd` launcher
+  messages are deliberately without diacritics (cmd.exe mangles syntax with UTF-8 in a batch file);
+  Python messages are complete.
+- **macOS asks for Terminal control** — on the first Quick Action run allow Terminal control in the
+  privacy dialog. Without it transcription still runs in the background but may not open the progress
+  window.
+- **The TXT file is busy** — close Notepad/editor or wait for Drive to finish syncing, then rerun.
 
-## Ograniczenia
+## Limitations
 
-- Brak rozpoznawania mówców (diaryzacji) i brak oznaczania zakresu
-  `start --> end`; wynik ma tylko czas początku segmentu, zgodnie z F07.
-- Jakość zależy od modelu, jakości mikrofonu i języka. Model może się mylić;
-  transkrypt nie jest korygowany przez LLM.
-- Nie ma podglądu postępu w procentach — tylko liczba segmentów i czas.
-- Długie nagrania zużywają dużo RAM/CPU; `large-v3` może nie zmieścić się na
-  słabszym laptopie.
-- Na macOS instalator tworzy Quick Action i launcher; nie tworzy aplikacji
-  `.app` ani nie zmienia domyślnej aplikacji dla `.m4a`.
-- Na tej maszynie Windows obecny jest **faster-whisper 1.2.1** i ffmpeg;
-  **openai-whisper nie jest zainstalowany**, więc ścieżka fallback została
-  sprawdzona tylko składniowo, nie wykonawczo.
-- **Wariant Windows** został uruchomiony fizycznie: launcher `.cmd` z plikiem
-  zawierającym polskie znaki, spacje i „—” (`--dry-run`), skrypt przez
-  `python -m py_compile`, a instalator PowerShell w piaskownicy (kopiowanie,
-  skrót „Wyślij do”, wpis rejestru HKCU i deinstalacja). Nie uruchamiano
-  modelu na prawdziwym nagraniu.
-- **Wariant macOS** został sprawdzony tylko przez `bash -n` oraz walidację XML
-  workflow — na tej maszynie nie ma macOS, więc nie wykonano go na żywo.
+- No speaker diarisation and no `start --> end` ranges; the output only carries the segment start time,
+  per F07.
+- Quality depends on the model, microphone and language. The model can be wrong; the transcript is
+  never corrected by an LLM.
+- No percentage progress — only segment count and elapsed time.
+- Long recordings use a lot of RAM/CPU; `large-v3` may not fit on a weaker laptop.
+- On macOS the installer creates a Quick Action and a launcher; it does not create an `.app` and does
+  not change the default app for `.m4a`.
+- On this Windows machine **faster-whisper 1.2.1** and ffmpeg are present; **openai-whisper is not
+  installed**, so the fallback path was checked syntactically only, not executed.
+- **The Windows variant** has been run for real: the `.cmd` launcher with a file containing Polish
+  characters, spaces and "—" (`--dry-run`), the script through `python -m py_compile`, and the
+  PowerShell installer in a sandbox (copying, "Send to" shortcut, HKCU registry entry and uninstall).
+  The model has not been run on a real recording.
+- **The macOS variant** was checked only with `bash -n` and workflow XML validation — there is no macOS
+  on this machine, so it was never executed live.
 
-## Bezpieczeństwo
+## Security
 
-- Brak sekretów, tokenów, kluczy API i telemetrii.
-- Brak usług zdalnych do transkrypcji; jedyny ruch sieciowy to jednorazowe
-  pobranie wag modelu, jeśli nie ma ich lokalnie.
-- Skrypt nie usuwa M4A ani wcześniejszego TXT przy błędzie.
-- Launchery nie używają `eval` na ścieżce pliku; każdy argument jest cytowany.
+- No secrets, tokens, API keys or telemetry.
+- No remote transcription services; the only network traffic is the one-off model weight download when
+  they are not cached.
+- The script never deletes the M4A or an earlier TXT on failure.
+- The launchers never `eval` the file path; every argument is quoted.
 
-## Jakość modelu przy polskim (2026-12-07)
+## Model quality on Polish (2026-12-07)
 
-Domyślny model `small` jest za słaby dla polskiego: na próbce kontrolnej „Spotkanie w sprawie garażu
-przy ulicy Jana Pawła Drugiego odbędzie się w czwartek o dziesiątej" zwrócił
-„Spokini w sproju garazu PRZY Yulicy Janapala Drużiego Odbedzi SIEW TŁORTEK ODZIŚ".
-Format, znaczniki czasu i UTF-8 są poprawne — zawodzi rozpoznawanie mowy.
+The old default `small` is too weak for Polish: on the control sample "Spotkanie w sprawie garażu przy
+ulicy Jana Pawła Drugiego odbędzie się w czwartek o dziesiątej" it returned "Spokini w sproju garazu
+PRZY Yulicy Janapala Drużiego Odbedzi SIEW TŁORTEK ODZIŚ". The format, timestamps and UTF-8 are
+correct — speech recognition is what fails.
 
-Rekomendacja: `--model medium` (albo `large-v3` przy mocnym CPU/GPU). Na tym komputerze bez CUDA
-transkrypcja idzie fallbackiem CPU int8: próbka 18 s → 6 s pracy modelu `small`.
-Nie zmieniaj domyślnego modelu bez zgody użytkownika — to świadoma decyzja o czasie i jakości.
+Recommendation: `medium` (or `large-v3` on a strong CPU/GPU). On this machine without CUDA the
+transcription falls back to CPU int8: an 18 s sample took 6 s with `small`. Since 2026-12-11 the
+default is `large-v3` with `--language auto`; do not change those defaults without the owner's
+consent, they are a deliberate time-versus-quality decision.

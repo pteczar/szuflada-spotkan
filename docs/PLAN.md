@@ -1,33 +1,22 @@
-# Co dalej
+# What next
 
-Lista jest krótka, bo większość rzeczy już działa. Kolejność ma znaczenie: najpierw to, co blokuje
-normalne używanie, potem porządki, na końcu rzeczy odłożone świadomie.
+The list is short, because most things already work. The order matters: first what blocks normal use, then housekeeping, and at the end the things consciously deferred.
 
-## Teraz
+## Now
 
-1. **OAuth poza tryb Testing.** Ekran zgody jest w trybie testowym, więc konto spoza listy dostaje
-   `403 access_denied`. Trzeba przejść weryfikację albo przynajmniej dodać konta testowe i wiedzieć,
-   kiedy wygasa token odświeżania (w praktyce koło 7 dni).
-2. **Testy jednostkowe dla usuwania, ponownej wysyłki i odtwarzania.** 224 testy pokrywają reguły
-   nazw, duplikaty, seek i synchronizację, ale `trashOnRequest`, `reuploadMissingAudio`
-   i `PlaybackController` nadal nie mają własnych testów. To najsłabsze miejsce w zestawie.
-3. **Pomiar czasów transkrypcji dla `medium` i `turbo` na tym sprzęcie.** Wiemy, że `large-v3`
-   na GTX 1050 potrzebuje 7 godzin na 47 minut audio. Trzeba mieć liczby dla pozostałych modeli,
-   żeby domyślne ustawienie było decyzją, a nie wiarą.
+1. **OAuth outside Testing mode.** The consent screen is in test mode, so an account outside the list gets `403 access_denied`. We need to pass verification or at least add test accounts and know when the refresh token expires (in practice around 7 days).
+2. **Unit tests for deletion, re-upload and playback.** 224 tests cover the naming rules, duplicates, seek and synchronisation, but `trashOnRequest`, `reuploadMissingAudio` and `PlaybackController` still have no tests of their own. This is the weakest spot in the suite.
+3. **Measuring transcription times for `medium` and `turbo` on this hardware.** We know that `large-v3` on a GTX 1050 needs 7 hours for 47 minutes of audio. We need numbers for the remaining models so that the default setting is a decision, not a matter of faith.
 
-## Potem
+## Next
 
-4. **Minifikacja R8 z regułami `-keep`** dla Gsona, Room i Media3. Zysk w rozmiarze 51 MB → 40–45 MB.
-   Odłożone, bo unieważnia dotychczasowe dowody odbioru i wymaga ponownego przejścia A01–A16.
-5. **Udostępnianie nagrania z aplikacji** (share intent), żeby transkrypcję można było odpalić
-   bez szukania pliku w Dysku.
-6. **Wymiana czterech ikon Material** na własne wektory, dla spójności z resztą.
-7. **CI: build i testy na pushu.** Na razie wszystko idzie z lokalnej maszyny, więc „zielone"
-   znaczy „u mnie zielone".
+4. **R8 minification with `-keep` rules** for Gson, Room and Media3. Size gain from 51 MB → 40–45 MB. Deferred because it invalidates the existing acceptance evidence and requires re-running A01–A16.
+5. **Sharing a recording from the app** (share intent), so that transcription can be started without looking for the file in Drive.
+6. **Replacing four Material icons** with own vectors, for consistency with the rest.
+7. **CI: build and tests on push.** For now everything comes from the local machine, so "green" means "green on my machine".
 
-## Odłożone świadomie
+## Consciously deferred
 
-- **macOS** dla pipeline'u transkrypcji. Windows wystarcza, dopóki jest jedna maszyna.
-- **Kosz w aplikacji.** Zamiast niego jest `hiddenAt` i kosz Dysku. Trzeci kosz to trzeci stan
-  do wytłumaczenia użytkownikowi.
-- **Rejestr „co jest na jakim urządzeniu".** Odrzucony przez trzy modele i przez zdrowy rozsądek.
+- **macOS** for the transcription pipeline. Windows is enough as long as there is one machine.
+- **Trash in the app.** Instead there is `hiddenAt` and the Drive trash. A third trash is a third state to explain to the user.
+- **A register of "what is on which device".** Rejected by three models and by common sense.

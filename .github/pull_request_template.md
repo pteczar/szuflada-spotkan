@@ -1,17 +1,18 @@
-## Co zmienia ten PR
+## What this PR changes
 
-<!-- Jedno akapit. Jeśli trzeba tłumaczyć dłużej, to znaczy, że zmiana jest za duża. -->
+<!-- One paragraph. If it needs more, the change is too big. -->
 
-## Jak sprawdzone
+## How it was verified
 
-- testy: <!-- wynik ./gradlew :app:testReleaseUnitTest -->
-- urządzenia: <!-- Motorola / BOOX, co konkretnie kliknięte -->
-- logi: <!-- jeśli dotyczy: fragment logcat -->
+<!-- Commands, log lines, which device and version. "Should work" is not a verification. -->
 
-## Czego nie sprawdzono
+## What was not verified
 
-<!-- Uczciwie. "Nie testowałem na BOOX" jest lepsze niż cisza. -->
+<!-- Say it plainly; an unverified path is a known gap, not a hidden one. -->
 
-## Zgłoszenie
+## Checklist
 
-<!-- Closes #12 -->
+- [ ] `./gradlew :app:testReleaseUnitTest` is green
+- [ ] the change was run on at least one device (which one and which version)
+- [ ] no secrets, keystores or built APKs added
+- [ ] `docs/` updated when behaviour or decisions changed

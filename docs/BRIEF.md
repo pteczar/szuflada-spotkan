@@ -1,41 +1,41 @@
-# Szuflada spotkań · brief wykonawczy
+# Szuflada spotkań · executive brief
 
-**Zbuduj, zainstaluj i odbierz prywatną aplikację na dwa urządzenia z Androidem.** Użytkownik zapisuje odręczne notatki podczas spotkania na BOOX Note Air5 C. Chce wrócić na tablecie lub telefonie Motorola moto g200 5G do konkretnej wypowiedzi, mając razem nagranie, transkrypt, notatkę PDF i kilka cytatów. Przed spotkaniem ma nacisnąć jeden przycisk. Po spotkaniu może nadać temat. Organizacją plików, zapisem i synchronizacją zajmuje się aplikacja.
+**Build, install and accept a private application for two Android devices.** The user writes handwritten notes during a meeting on a BOOX Note Air5 C. They want to return, on the tablet or on a Motorola moto g200 5G phone, to a specific statement, with the recording, the transcript, the PDF note and a few quotes together. Before the meeting they have to press one button. After the meeting they can give it a topic. The application takes care of file organisation, saving and synchronisation.
 
-**Wydanie ma jeden odbiór końcowy. Celem kalendarzowym jest 4 grudnia 2026.** Cały opis poniżej wchodzi do tego wydania. Budowniczy może pracować w kilku etapach i z kilkoma agentami. Jedna osoba lub jeden agent prowadzący odpowiada za integrację, realną instalację na obu urządzeniach oraz naprawy po odbiorze. Pierwsza instalacja i uruchomienie prób następują po zintegrowaniu pełnego produktu. Budżet czasu nie zmienia kryteriów odbioru.
+**The release has one final acceptance. The calendar target is 4 December 2026.** The whole description below is part of that release. The builder may work in several stages and with several agents. One person or one lead agent is responsible for integration, the real installation on both devices and the fixes after acceptance. The first installation and the start of the trials follow the integration of the full product. The time budget does not change the acceptance criteria.
 
-## Materiały do realizacji
+## Materials for delivery
 
-| Plik w folderze | Do czego służy |
+| File in the folder | What it is for |
 |---|---|
-| [AGENTS.md](AGENTS.md) | Zasady projektu, granice operacji na danych i odpowiedzialność agenta prowadzącego. |
-| [PLAN-WDROZENIA.md](PLAN-WDROZENIA.md) | Jak przygotować środowisko, zbudować i połączyć aplikację, Dysk, proces na komputerze i podpisane wydanie. |
-| [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) | Wygląd, zachowanie komponentów, dostępność i różnice między E Ink a telefonem. |
-| [MAKIETY.html](MAKIETY.html) | Samodzielna makieta w przeglądarce. Zawiera m.in. szczegóły spotkania i nawigację na telefonie. |
-| [ODBIOR-E2E.md](ODBIOR-E2E.md) | Kolejność końcowej instalacji, próby, oczekiwane wyniki, dowody, poprawki i ponowny odbiór. |
-| [PROMPT-STARTOWY.md](PROMPT-STARTOWY.md) | Gotowa wiadomość uruchamiająca pracę w Codexie, Copilocie lub Hermesie. |
+| [AGENTS.md](AGENTS.md) | Project rules, boundaries of data operations and the responsibility of the lead agent. |
+| [ROLLOUT-PLAN.md](ROLLOUT-PLAN.md) | How to prepare the environment, build and connect the application, Drive, the process on the computer and the signed release. |
+| [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) | Appearance, component behaviour, accessibility and the differences between E Ink and a phone. |
+| [MOCKUPS.html](MOCKUPS.html) | A standalone mockup in the browser. It contains, among other things, the meeting details and navigation on the phone. |
+| [ACCEPTANCE-E2E.md](ACCEPTANCE-E2E.md) | The order of the final installation, trials, expected results, evidence, fixes and re-acceptance. |
+| [PROMPT-START.md](PROMPT-START.md) | A ready message that starts the work in Codex, Copilot or Hermes. |
 
-## Jak wygląda cała droga jednego spotkania
+## What the whole journey of one meeting looks like
 
-Na BOOX-ie użytkownik wybiera **Nagraj**, wraca do pisania w BOOX Notes i może wygasić ekran. Po **Stop** widzi zapis w szufladzie. Nadaje temat albo wybiera **Pomiń**. Aplikacja wysyła M4A do wcześniej wskazanego folderu daty, weryfikuje plik i zwalnia roboczą kopię. Na Windowsie albo Macu użytkownik wybiera to audio i uruchamia **Transkrybuj nagranie**. Lokalny Whisper odkłada TXT z rzeczywistymi czasami przy M4A. Po synchronizacji na telefonie pojawiają się cytaty. Użytkownik może odsłuchać jeden z nich, otworzyć pełny transkrypt lub notatkę PDF. Po pauzie na telefonie może wrócić do tego samego miejsca na tablecie. Działa również odwrotny kierunek, w tym nagrywanie mikrofonem Motoroli.
+On the BOOX the user chooses **Nagraj**, goes back to writing in BOOX Notes and may turn the screen off. After **Stop** they see the entry in the drawer. They give it a topic or choose **Pomiń**. The application sends the M4A to the previously indicated date folder, verifies the file and frees the working copy. On Windows or a Mac the user selects that audio and runs **Transkrybuj nagranie**. The local Whisper leaves a TXT with real times next to the M4A. After synchronisation, quotes appear on the phone. The user can play one of them, open the full transcript or the PDF note. After pausing on the phone they can return to the same place on the tablet. The reverse direction works too, including recording with the Motorola's microphone.
 
-## Funkcje i ich zachowanie
+## Features and their behaviour
 
-### F01 · Pierwsze użycie, konto i biblioteka
+### F01 · First use, account and library
 
-**Nagraj** jest dostępne po zgodzie na mikrofon, także przed połączeniem konta i bez sieci. W **Ustawieniach → Połącz Dysk Google** wybiera się konto Google i zapisywalny folder. Przy łączeniu pokaż, do czego potrzebne są uprawnienia, zwłaszcza wyszukiwanie plików poza biblioteką. Zapamiętaj konto i identyfikator folderu. Na obu urządzeniach wybór tego samego konta i folderu daje tę samą szufladę. Wycofanie zgody umożliwia ponowne połączenie. Przy zmianie konta oddziel biblioteki i pokaż nagrania czekające na wysyłkę na poprzednie konto. Poczta Gmail nie uczestniczy w nagrywaniu ani w synchronizacji.
+**Nagraj** is available after microphone consent, also before connecting an account and without a network. In **Ustawieniach → Połącz Dysk Google** the user chooses a Google account and a writable folder. When connecting, show what the permissions are needed for, especially searching for files outside the library. Remember the account and the folder identifier. On both devices, choosing the same account and folder gives the same drawer. Withdrawing consent allows reconnecting. When changing accounts, separate the libraries and show the recordings waiting to be sent to the previous account. Gmail does not take part in recording or synchronisation.
 
-### F02 · Nagrywanie mikrofonu do Stop
+### F02 · Microphone recording until Stop
 
-Start następuje wyłącznie po świadomym dotknięciu **Nagraj**. Rejestruj mikrofon, z czytelnym stanem, czasem początku, licznikiem oraz **Stop** w aplikacji i systemowym powiadomieniu tam, gdzie użytkownik pozwolił je wyświetlić. Użytkownik może przełączyć aplikację, pisać rysikiem, zablokować ekran i wrócić do tej samej sesji. Kolejne dotknięcie startu nie tworzy równoległego nagrania. Dostarcz mono AAC-LC w M4A o jakości wystarczającej dla Whisper. Obsłuż zajęcie mikrofonu, brak miejsca, przerwanie procesu i odzyskanie utrwalonej części z oznaczeniem przerwy. Zadbaj o słyszalność długiego spotkania także podczas uśpienia BOOX-a.
+The start happens only after a deliberate touch of **Nagraj**. Record the microphone, with a readable state, start time, counter and **Stop** in the application and in the system notification wherever the user allowed it to be displayed. The user can switch applications, write with the stylus, lock the screen and come back to the same session. Another touch of start does not create a parallel recording. Deliver mono AAC-LC in M4A at a quality sufficient for Whisper. Handle the microphone being busy, no space, an interrupted process and recovery of the saved part with the interruption marked. Make sure a long meeting stays audible also while the BOOX is asleep.
 
-### F03 · Zatrzymanie i temat
+### F03 · Stopping and the topic
 
-Po **Stop** utrwal plik i pokaż go w szufladzie nawet wtedy, gdy użytkownik odłoży urządzenie. Pytanie **„Jaki był temat spotkania?”** ma akcje **Zapisz temat** i **Pomiń**. Zamknięcie pytania jest równoznaczne z odłożeniem edycji. Po Stop z powiadomienia udostępnij **Dodaj temat** i pokaż pytanie przy najbliższym powrocie do aplikacji. Ponowienie Stop ma ten sam wynik. Później można zmienić temat. Puste pole oznacza wyświetlany tytuł **Bez tematu**. Godziny i data pozostają w nazwie pliku.
+After **Stop**, save the file and show it in the drawer even when the user puts the device down. The question **"Jaki był temat spotkania?"** has the actions **Zapisz temat** and **Pomiń**. Closing the question is equivalent to postponing the edit. After Stop, offer **Dodaj temat** from the notification and show the question on the next return to the application. Repeating Stop has the same result. The topic can be changed later. An empty field means the displayed title **Bez tematu**. The hours and the date stay in the file name.
 
-### F04 · Foldery, nazwy i trwałe powiązania
+### F04 · Folders, names and durable links
 
-W wybranej bibliotece utwórz lub odnajdź podfolder lokalnej daty **początku** nagrania. Przykładowa zawartość jednego dnia po wybraniu tematu i nazw zgodnych z audio wygląda tak:
+In the chosen library, create or find a subfolder for the local **start** date of the recording. A sample content of one day, after choosing a topic and names consistent with the audio, looks like this:
 
 ```text
 2026-12-04/
@@ -45,64 +45,64 @@ W wybranej bibliotece utwórz lub odnajdź podfolder lokalnej daty **początku**
   2026-12-04_10-00_10-45 — Plan wyjazdu.podsumowanie.md
 ```
 
-Przed wpisaniem tematu pomiń separator i temat. Po północy użyj daty także przy końcu, np. `2026-12-04_23-50_2026-12-05_00-15`. Pamiętaj strefę i rozróżnij powtórzoną godzinę przy zmianie czasu. Polskie litery mają się zachować, nazwy mają działać w systemach Windows i macOS. Kolizje rozstrzygaj sekundami, a w ostatniej kolejności krótkim wyróżnikiem, nigdy przez nadpisanie. Powiązania, kopie offline i postęp odtwarzania należą do stałego ID spotkania. Zmiana tematu ma aktualizować audio, podsumowanie i tylko te załączniki, którym użytkownik wybrał nazwę dziedziczoną.
+Before a topic is entered, skip the separator and the topic. After midnight use the date at the end too, e.g. `2026-12-04_23-50_2026-12-05_00-15`. Remember the time zone and distinguish a repeated hour at the time change. Polish letters are to be preserved, the names are to work in Windows and macOS systems. Resolve collisions with seconds and, as the last resort, a short discriminator, never by overwriting. Links, offline copies and playback progress belong to the permanent meeting ID. A topic change is to update the audio, the summary and only those attachments for which the user chose an inherited name.
 
-### F05 · Trwała wysyłka, weryfikacja i pobranie offline
+### F05 · Durable sending, verification and offline download
 
-Od Stop do potwierdzenia zawartości na Dysku trzymaj pełny plik lokalny i umożliwiaj odsłuch. Pokazuj zapis lokalny, kolejkę, wysyłkę, sprawdzanie, **Na Dysku**, **Zachowane offline** i stan błędu z dostępną akcją. Ponawiaj po odzyskaniu sieci lub dostępu, również po restarcie. Przed usunięciem kopii roboczej potwierdź ID, właściwe konto i folder, stan poza koszem, liczbę bajtów i zgodność sumy SHA-256. Gdy serwer nie zwraca sumy, oblicz ją przez ponowny odczyt zawartości. Brak potwierdzenia zachowuje plik. Po weryfikacji usuń robocze audio automatycznie.
+From Stop until the content on Drive is confirmed, keep the full local file and allow playback. Show the local entry, the queue, sending, verification, **Na Dysku**, **Zachowane offline** and the error state with an available action. Retry after the network or access returns, also after a restart. Before deleting the working copy, confirm the ID, the right account and folder, the not-in-trash state, the byte count and the SHA-256 match. When the server does not return a checksum, compute it by re-reading the content. No confirmation keeps the file. After verification, delete the working audio automatically.
 
-**Zachowaj offline** przypina pełny, zweryfikowany plik na wybranym urządzeniu. Przypięcie podczas wysyłki również chroni kopię. **Usuń pobraną kopię** zwalnia tylko miejsce na tym urządzeniu po upewnieniu się, że nagranie jest na Dysku. Chroń aktywny odczyt i decyzję użytkownika przy równoległym pobieraniu lub sprzątaniu. Przy usunięciu pliku na Dysku pokaż brak i umożliw odzyskanie z istniejącej kopii. Użytkownik zachowuje dostęp do spotkania, zapisanej pozycji i wcześniej pobranego tekstu.
+**Zachowaj offline** pins the full, verified file on the chosen device. Pinning during sending also protects the copy. **Usuń pobraną kopię** frees space only on this device after making sure the recording is on Drive. Protect an active read and the user's decision during a parallel download or cleanup. When the file is deleted on Drive, show its absence and allow recovery from the existing copy. The user retains access to the meeting, the saved position and the previously downloaded text.
 
-### F06 · Odsłuch i wznowienie
+### F06 · Playback and resumption
 
-Jeden odtwarzacz działa w całej karcie. Ma odtwórz/pauzę, suwak, czas aktualny i całkowity, przeskok o 15 sekund do tyłu i do przodu, wznowienie oraz dostęp offline. Najpierw korzysta ze zweryfikowanej kopii lokalnej, w pozostałych przypadkach strumieniuje z prywatnego Dysku z możliwością przewijania. Gdy nie ma ani sieci, ani pliku audio, pokazuje przyczynę. Podsumowanie i zindeksowany tekst nadal można czytać.
+One player works across the whole tab. It has play/pause, a slider, current and total time, a jump 15 seconds back and forward, resumption and offline access. It first uses the verified local copy, otherwise it streams from the private Drive with the ability to seek. When there is neither a network nor an audio file, it shows the reason. The summary and the indexed text can still be read.
 
-Zapamiętaj także ręczne cofnięcie audio. Zapis lokalny przy pauzie, przewinięciu i opuszczeniu aplikacji przeżywa restart. Po synchronizacji na drugim urządzeniu wznowienie ma się zgadzać z dokładnością do 2 s. Gdy obie pozycje zostały zmienione niezależnie offline, pokaż oba miejsca do wyboru. Zmiana zakładki zachowuje odtwarzanie.
+Also remember a manual audio rewind. The local save on pause, seek and leaving the application survives a restart. After synchronisation on the second device, resumption is to agree to within 2 s. When both positions were changed independently offline, show both places to choose from. Changing the tab preserves playback.
 
-### F07 · Transkrypcja na Windowsie i Macu
+### F07 · Transcription on Windows and Mac
 
-Dostarcz jedną akcję użytkownika **Transkrybuj nagranie**, dostępną przez dwa dołączone sposoby uruchomienia, osobno dla Windows i macOS. Agent ustala, jak wykorzystać faktycznie dostępny lokalny Whisper. Komputer budujący APK może być inny niż komputer z Whisper. OBS nie jest wymagany. Użytkownik wskazuje M4A nagrane przez aplikację. Wynik to TXT UTF-8 z tą samą nazwą bazową w tym samym folderze Dysku. W razie błędu nie publikuj częściowego TXT, nie usuwaj wcześniejszego poprawnego wyniku i pokaż co wymaga poprawy. APK nie wykonuje transkrypcji.
+Deliver one user action **Transkrybuj nagranie**, available through two included launch methods, separately for Windows and macOS. The agent determines how to use the local Whisper that is actually available. The computer building the APK may be different from the computer with Whisper. OBS is not required. The user indicates an M4A recorded by the application. The result is a UTF-8 TXT with the same base name in the same Drive folder. On error, do not publish a partial TXT, do not delete an earlier correct result and show what needs fixing. The APK does not perform transcription.
 
-Kanoniczny wiersz ma postać `[00:12:34.500] Ustalmy godzinę powrotu.` Czas uzyskaj z segmentu Whisper dla dokładnie tego audio. Obsłuż również tekst bez czasów oraz wiersz z zakresem `[00:12:34.500 --> 00:12:37.200]`. Błędny znacznik, czas poza nagraniem lub zwykły TXT zachowują czytelność i wyszukiwanie. Przeskok ma działać tylko, gdy jest uzasadniony czasem w źródle.
+The canonical line has the form `[00:12:34.500] Ustalmy godzinę powrotu.` Take the time from the Whisper segment for exactly this audio. Also handle text without times and a line with a range `[00:12:34.500 --> 00:12:37.200]`. A wrong marker, a time beyond the recording or a plain TXT keep readability and search. The jump is to work only when it is justified by a time in the source.
 
-### F08 · Automatyczne łączenie i sugestie
+### F08 · Automatic linking and suggestions
 
-W folderze daty połącz jednoznaczną parę audio–TXT o tej samej pełnej nazwie bazowej. Ignoruj wielkość liter rozszerzenia i różnice kodowania znaków Unicode. Jeśli nazwa jest inna, pokaż powód sugestii, np. zgodne daty i godziny, ten sam folder daty lub wspólne słowa. Dla kilku kandydatów pokaż godzinę i temat każdego oraz **Połącz**, **Pomiń**, **Ostatnie nagrania** i możliwość wybrania starszego. Przy nazwie identycznej dla dwóch plików albo przypisanym już TXT nie zgaduj. Zmiana zawartości wybranej wersji uruchamia ponowną indeksację i odświeża cytaty.
+In the date folder, link an unambiguous audio–TXT pair with the same full base name. Ignore the extension's case and Unicode encoding differences. If the name is different, show the reason for the suggestion, e.g. matching dates and times, the same date folder or common words. For several candidates show each one's time and topic as well as **Połącz**, **Pomiń**, **Ostatnie nagrania** and the ability to choose an older one. With an identical name for two files or an already assigned TXT, do not guess. A change of content in the chosen version starts re-indexing and refreshes the quotes.
 
-**Ostatnie nagrania** to spotkania według rozpoczęcia. **Ostatnie na Dysku** to ostatnio otwierane przez tego użytkownika pliki, również spoza biblioteki. Pokaż czasy otwarcia. Filtruj po ostatnim rozszerzeniu, niezależnie od wielkości liter. Przy dodawaniu transkryptu pokaż wyłącznie TXT, przy notatce wyłącznie PDF. `.txt.gif`, MP4, GIF, skróty, kosz i natywne dokumenty Google pomiń. Pobieraj następne strony wyników, gdy wcześniejsze zawierają niepasujące pliki. Plik bez historii otwarć jest nadal dostępny przez przeglądanie folderów.
+**Ostatnie nagrania** are meetings by start. **Ostatnie na Dysku** are the files most recently opened by this user, also outside the library. Show the opening times. Filter by the final extension, regardless of case. When adding a transcript show TXT only, when adding a note show PDF only. Skip `.txt.gif`, MP4, GIF, shortcuts, trash and native Google documents. Fetch further pages of results when the earlier ones contain non-matching files. A file without an opening history is still available through folder browsing.
 
-### F09 · Ręczne dołączenie, przeniesienie i nazwa
+### F09 · Manual attachment, moving and name
 
-Z karty spotkania można wskazać właściwy plik z folderu daty lub innego dostępnego folderu Dysku. Przed zatwierdzeniem pokaż źródło, cel i końcową nazwę. Zaproponuj **Taka jak nagranie**, **Własna nazwa** i **Zachowaj obecną**. **Przenieś i połącz** działa na istniejącym pliku z zachowaniem jego ID. W tym samym folderze wystarczy **Połącz**. Przy braku uprawnień lub kolizji pokaż przyczynę przed ogłoszeniem sukcesu. Po utracie sieci potwierdź stan po ID, żeby ponowienie nie stworzyło drugiej kopii. Samo przeglądanie lub pominięcie sugestii nie powoduje żadnego przeniesienia.
+From the meeting card the user can indicate the right file from the date folder or another available Drive folder. Before confirming, show the source, the target and the final name. Offer **Taka jak nagranie**, **Własna nazwa** and **Zachowaj obecną**. **Przenieś i połącz** works on an existing file while keeping its ID. In the same folder **Połącz** is enough. Without permissions or on a collision, show the cause before announcing success. After losing the network, confirm the state by ID so that a retry does not create a second copy. Merely browsing or skipping a suggestion causes no move.
 
-### F10 · Odręczna notatka i temat z PDF
+### F10 · Handwritten note and topic from a PDF
 
-Obsłuż wybór PDF z Dysku, przyjęcie PDF przez systemowe **Udostępnij** z BOOX Notes i jego czytelny podgląd w karcie na obu urządzeniach. Oryginalny notatnik pozostaje edytowalny w BOOX Notes. Wykryj również PDF zapisany obok nagrania i TXT bezpośrednio na Dysku. Po ustaleniu spotkania pokaż pytanie **„Użyć nazwy notatki PDF jako tematu spotkania?”**, także dla istniejącego roboczego tytułu. Pokaż obecną i proponowaną nazwę po zdjęciu rozszerzenia oraz prefiksu czasowego. Dostępne akcje to **Użyj nazwy PDF**, **Edytuj temat** i **Pomiń**. Przed zapisem pokaż nazwy zmienianych plików. Pustą albo identyczną sugestię pomiń. Odpowiedź zapamiętaj dla spotkania, ID notatki i proponowanego tematu na obu urządzeniach.
+Handle selecting a PDF from Drive, accepting a PDF through the system **Udostępnij** from BOOX Notes and its readable preview in the card on both devices. The original notebook stays editable in BOOX Notes. Also detect a PDF saved next to the recording and a TXT directly on Drive. After determining the meeting, show the question **"Użyć nazwy notatki PDF jako tematu spotkania?"**, also for an existing working title. Show the current and proposed name after removing the extension and the time prefix. The available actions are **Użyj nazwy PDF**, **Edytuj temat** and **Pomiń**. Before saving, show the names of the files being changed. Skip an empty or identical suggestion. Remember the answer for the meeting, the note ID and the proposed topic on both devices.
 
-Jeśli kilka spotkań pasuje, najpierw wybiera się nagranie. Jeśli użytkownik ma osobny folder eksportu Notes na Dysku, może go wskazać jako dodatkowe źródło sugestii spośród PDF. Rozpoznanie eksportu dotyczy pliku udostępnionego przez użytkownika. Wersja pierwsza nie zależy od dostępu do prywatnej bazy BOOX Notes ani od odczytu ostatnio otwartej strony.
+If several meetings match, the recording is chosen first. If the user has a separate Notes export folder on Drive, they can indicate it as an additional source of suggestions among PDFs. Recognising the export concerns a file shared by the user. The first version does not depend on access to the private BOOX Notes database or on reading the last opened page.
 
-### F11 · Karta spotkania i podsumowanie bez AI
+### F11 · Meeting card and summary without AI
 
-Kolejność zakładek jest stała — **Podsumowanie**, **Transkrypt**, **Notatka PDF**. Zwykłe otwarcie spotkania pokazuje od razu kilka cytatów. Po przypisaniu TXT na urządzeniu wybierz deterministycznie 3–5 krótkich dosłownych fragmentów, a przy krótkim źródle odpowiednio mniej. Wybór może punktować powtarzające się istotne słowa, pomijać popularne słowa i powtórzenia oraz preferować różne części rozmowy. Przy remisie wybierz wcześniejszy fragment. Pokaż cytaty chronologicznie w oryginalnym brzmieniu. Kliknięcie prawidłowego czasu przenosi do miejsca w audio. Bez znacznika tekst nadal jest widoczny. Nie dopowiadaj decyzji, terminów ani nazwisk.
+The tab order is fixed — **Podsumowanie**, **Transkrypt**, **Notatka PDF**. A normal opening of a meeting immediately shows a few quotes. After a TXT is assigned, the device deterministically selects 3–5 short verbatim fragments, and correspondingly fewer for a short source. The selection may score repeated important words, skip popular words and repetitions and prefer different parts of the conversation. On a tie, choose the earlier fragment. Show the quotes chronologically in the original wording. Clicking a valid time moves to the place in the audio. Without a marker the text is still visible. Do not add decisions, dates or names that are not there.
 
-Brak TXT daje krótki komunikat i akcję **Dodaj transkrypt**. Pusty plik pokazuje **Transkrypt nie zawiera tekstu**. Bez PDF użytkownik widzi **Dodaj PDF**. Każdy materiał działa niezależnie od pozostałych. Jeden plik `<nazwa bazowa nagrania>.podsumowanie.md` zawiera temat, datę, godziny i cytaty z dostępnymi czasami. Utwórz go po uzyskaniu tekstu, także lokalnie bez sieci. Po powrocie sieci zsynchronizuj do folderu dnia. Po zmianie tematu lub przypisanego TXT aktualizuj ten sam dokument. Na obu urządzeniach ma istnieć jeden wspólny plik na spotkanie, powiązany po ID. Modele językowe i usługi generujące podsumowania są poza zakresem tego wydania.
+No TXT gives a short message and the action **Dodaj transkrypt**. An empty file shows **Transkrypt nie zawiera tekstu**. Without a PDF the user sees **Dodaj PDF**. Each material works independently of the others. One file `<nazwa bazowa nagrania>.podsumowanie.md` contains the topic, date, hours and quotes with the available times. Create it once the text is obtained, also locally without a network. When the network returns, synchronise it to the day folder. After a change of topic or assigned TXT, update the same document. On both devices there is to be one common file per meeting, linked by ID. Language models and summary-generating services are outside the scope of this release.
 
-### F12 · Szukanie po treści, temacie i dacie
+### F12 · Searching by content, topic and date
 
-**Treść** przeszukuje transkrypty, pokazuje oryginalny fragment, temat i dzień. Dotknięcie trafienia prowadzi bezpośrednio do właściwego segmentu w zakładce Transkrypt. **Temat** działa także bez TXT. **Data** pozwala podać pojedynczy dzień lub zakres włącznie, użyć samej daty albo zawęzić nią temat i treść. Filtr da się wyczyścić jednym ruchem. Obsłuż puste wyniki i wyszukiwanie bez polskich znaków, np. „zrodlo” znajduje „źródło”. Wyszukiwanie na posiadanym indeksie działa offline.
+**Treść** searches the transcripts, shows the original fragment, the topic and the day. Touching a hit leads directly to the right segment in the Transkrypt tab. **Temat** works also without a TXT. **Data** allows giving a single day or an inclusive range, using the date alone or narrowing the topic and content with it. The filter can be cleared with one move. Handle empty results and searching without Polish characters, e.g. "zrodlo" finds "źródło". Searching on the possessed index works offline.
 
-### F13 · Jedna szuflada na obu urządzeniach
+### F13 · One drawer on both devices
 
-Odświeżaj przy otwieraniu, na żądanie i okresowo przy dostępnej sieci. Uwzględnij dodanie, zmianę, przeniesienie i usunięcie zewnętrznego pliku. Oba urządzenia ostatecznie widzą ten sam tytuł, powiązania źródłowe, plik podsumowania, odpowiedź dotyczącą nazwy PDF i zsynchronizowany stan odsłuchu. Przypięcie audio pozostaje decyzją lokalną każdego urządzenia. Przy konflikcie dwóch różnych edycji zachowaj obie propozycje i umożliw wybór. Ponowienie operacji po błędzie albo po restarcie ma zbiegać do jednej kopii i użytkownik ma widzieć, co czeka na działanie.
+Refresh when opening, on request and periodically when a network is available. Include the addition, change, move and deletion of an external file. Both devices ultimately see the same title, source links, summary file, answer regarding the PDF name and synchronised playback state. Pinning audio remains a local decision of each device. On a conflict of two different edits, keep both proposals and allow a choice. A retry of an operation after an error or a restart is to converge to one copy, and the user is to see what is waiting for action.
 
-## Urządzenia i środowisko
+## Devices and environment
 
-| Cel | Warunki istotne dla wdrożenia |
+| Target | Conditions relevant to the implementation |
 |---|---|
-| BOOX Note Air5 C | Android 15, kolorowy E Ink 10,3″, 2480 × 1860 w czerni i bieli, 6 GB RAM, 64 GB pamięci, mikrofon i głośniki, rysik. Główny scenariusz to równoczesne używanie Notes, zgaszony ekran i etui. Ustal wersję firmware konkretnego egzemplarza przy odbiorze. |
-| Motorola moto g200 5G | Wariant EMEA, Android 11 fabrycznie i udokumentowana aktualizacja do 12, LCD 6,8″ 1080 × 2460, 8 GB RAM, mikrofony i głośnik. Ustal faktyczną wersję Androida przy odbiorze. |
-| Komputer wykonawczy i komputer z Whisper | Dowolna kombinacja Windows i macOS, także jedno urządzenie. Przygotuj uruchamianie dla obu systemów. Pełne E2E przeprowadź na rzeczywiście dostępnym komputerze i podaj jego system. Opisz zakres potwierdzony na każdym dostępnym systemie. |
+| BOOX Note Air5 C | Android 15, colour E Ink 10.3″, 2480 × 1860 in black and white, 6 GB RAM, 64 GB storage, microphone and speakers, stylus. The main scenario is using Notes simultaneously, a screen turned off and a case. Establish the firmware version of the specific unit at acceptance. |
+| Motorola moto g200 5G | EMEA variant, Android 11 from the factory and a documented update to 12, LCD 6.8″ 1080 × 2460, 8 GB RAM, microphones and a speaker. Establish the actual Android version at acceptance. |
+| Build computer and Whisper computer | Any combination of Windows and macOS, including a single device. Prepare launching for both systems. Carry out the full E2E on the actually available computer and give its system. Describe the scope confirmed on each available system. |
 
-## Co właściciel ma dostać
+## What the owner is to receive
 
-Jedną podpisaną APK zainstalowaną na obu urządzeniach, pełne źródła z odtwarzalną instrukcją budowy i aktualizacji, narzędzie Whisper z akcjami dla Windows i macOS, krótką polską instrukcję obsługi oraz raport z końcowego odbioru razem z rejestrem usterek i wynikami powtórek. Użytkownik zapewnia fizyczny sprzęt i potwierdza operacje związane ze swoją tożsamością, uprawnieniami lub dostępem. Diagnozowanie usterek i doprowadzenie do działającego wydania należy do budowniczego.
+One signed APK installed on both devices, the full sources with repeatable build and update instructions, the Whisper tool with actions for Windows and macOS, a short Polish user manual and a report from the final acceptance together with the defect register and the results of the repeats. The user provides the physical hardware and confirms operations related to their identity, permissions or access. Diagnosing defects and bringing the release to a working state belongs to the builder.

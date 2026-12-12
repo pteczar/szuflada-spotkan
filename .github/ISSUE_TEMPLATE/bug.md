@@ -1,27 +1,27 @@
 ---
-name: Błąd
-about: Coś działa inaczej niż w wymaganiach
+name: Bug
+about: Something behaves differently from the requirements
 labels: bug
 ---
 
-## Co się dzieje
+## What happens
 
-<!-- Zachowanie, które widzisz. Konkretnie: co kliknąłeś, co się pojawiło. -->
+<!-- The behaviour you see. Concretely: what you tapped, what appeared. -->
 
-## Co powinno się dziać
+## What should happen
 
-<!-- Odwołaj się do docs/BRIEF.md albo docs/ODBIOR-E2E.md, jeśli tam jest opisane. -->
+<!-- Refer to docs/BRIEF.md or docs/ACCEPTANCE-E2E.md when the behaviour is described there. -->
 
-## Gdzie
+## Where
 
-- urządzenie: <!-- Motorola moto g200 5G / BOOX Note Air5 C -->
-- wersja aplikacji: <!-- np. 1.9.7 (202) -->
-- ekran:
+- device: <!-- Motorola moto g200 5G / BOOX Note Air5 C -->
+- app version: <!-- e.g. 1.9.7 (202) -->
+- screen:
 
-## Dowód
+## Evidence
 
-<!-- Log z `adb logcat -s Szuflada`, zrzut ekranu, nazwa spotkania. Bez tego zgłoszenie jest zgadywaniem. -->
+<!-- Log from `adb logcat -s Szuflada`, a screenshot, the meeting name. Without it the report is guessing. -->
 
-## Czy powtarza się
+## Does it repeat
 
-<!-- Zawsze / po restarcie / tylko przy nowym nagraniu -->
+<!-- Always / after a restart / only with a new recording -->

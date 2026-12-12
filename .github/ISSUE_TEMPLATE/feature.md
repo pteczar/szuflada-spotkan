@@ -1,21 +1,21 @@
 ---
-name: Funkcja
-about: Nowa rzecz do zrobienia
+name: Feature
+about: A new thing to do
 labels: enhancement
 ---
 
-## Po co
+## Why
 
-<!-- Jaki problem użytkownika to rozwiązuje. Jeśli nie rozwiązuje żadnego, to nie jest funkcja. -->
+<!-- Which user problem this solves. If it solves none, it is not a feature. -->
 
-## Jak ma działać
+## How it should work
 
-<!-- Przebieg krok po kroku, widziany oczami użytkownika. -->
+<!-- The flow step by step, as the user sees it. -->
 
-## Czego nie ruszać
+## What not to touch
 
-<!-- Ograniczenia z docs/CONTRACT.md: bez LLM w aplikacji, bez telemetrii, bez nowych bibliotek ikon. -->
+<!-- Constraints from docs/CONTRACT.md: no LLM in the app, no telemetry, no new icon libraries. -->
 
-## Kryterium odbioru
+## Acceptance criterion
 
-<!-- Co trzeba zobaczyć na urządzeniu, żeby uznać temat za zamknięty. -->
+<!-- What must be seen on the device before the item can be closed. -->

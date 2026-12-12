@@ -1,10 +1,9 @@
-# Materiały testowe
+# Test data
 
-Neutralne, syntetyczne pliki do testów parsera, cytatów i wyszukiwania.
-Żadna treść nie pochodzi z prywatnego spotkania.
+Neutral, synthetic files for parser, quote and search tests. No content comes from a private meeting.
 
-- `2026-12-04_10-00_10-45 — Plan wyjazdu.txt` — format kanoniczny `[HH:MM:SS.mmm]`.
-- `rozmowa-bez-czasow.txt` — tekst bez znaczników (czasy niedostępne, tekst czytelny).
-- `rozmowa-zakresy.txt` — format `[start --> koniec]`.
-- `rozmowa-bledne-znaczniki.txt` — znaczniki błędne i poza audio.
-- `pusty.txt` — przypadek „Transkrypt nie zawiera tekstu”.
+- `2026-12-04_10-00_10-45 — Plan wyjazdu.txt` — canonical `[HH:MM:SS.mmm]` format.
+- `rozmowa-bez-czasow.txt` — text without markers (times unavailable, text readable).
+- `rozmowa-zakresy.txt` — `[start --> end]` format.
+- `rozmowa-bledne-znaczniki.txt` — broken markers and markers beyond the audio.
+- `pusty.txt` — the "Transkrypt nie zawiera tekstu" case.
