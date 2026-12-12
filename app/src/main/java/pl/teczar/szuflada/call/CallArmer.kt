@@ -1,6 +1,8 @@
 package pl.teczar.szuflada.call
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import java.io.File
 import java.text.SimpleDateFormat
@@ -33,9 +35,14 @@ object CallArmer {
         val apkPath = context.applicationInfo.sourceDir
         val logFile = File(directory, "daemon.log").absolutePath
 
-        val adb = LocalAdb(keyDir = appKeyDir(context), onApprovalNeeded = onApprovalNeeded)
+        val adb = LocalAdb(
+            context = context,
+            keyDir = appKeyDir(context),
+            onApprovalNeeded = onApprovalNeeded
+        )
         return try {
-            adb.connect()
+            connect(adb, context)
+            Log.i("Szuflada", "CALL arm: transport=${adb.transport}")
             // Poprzedni demon trzymałby źródło nagrywania i `ps` pokazywałby jego, nie nowego —
             // dlatego najpierw kończymy stary proces, potem startujemy własny.
             adb.shell("kill \$(pidof $DAEMON_NAME) 2>/dev/null; true")
@@ -76,6 +83,28 @@ object CallArmer {
         } finally {
             runCatching { adb.close() }
         }
+    }
+
+    /**
+     * Najpierw próbuje portu bezprzewodowego (TLS, bez komputera), a gdy się nie uda — starej
+     * ścieżki `127.0.0.1:5555`. Kolejność jest istotna: 5555 po restarcie telefonu nie istnieje,
+     * a port bezprzewodowy żyje, gdy tylko debugowanie bezprzewodowe jest włączone.
+     */
+    private fun connect(adb: LocalAdb, context: Context) {
+        if (wifiConnected(context)) {
+            val failure = runCatching { adb.connectWireless() }.exceptionOrNull()
+            if (failure == null) return
+            Log.w("Szuflada", "CALL arm: bezprzewodowo się nie udało (${failure.message}), próbuję 5555")
+        }
+        adb.connect()
+    }
+
+    private fun wifiConnected(context: Context): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
     /** Zatrzymuje nagrywanie: demon kończy plik i sam się wyłącza. */

@@ -30,6 +30,11 @@ class SzufladaApp : Application(), Configuration.Provider {
             tlsMarker.delete()
             pl.teczar.szuflada.call.TlsProbe.run(this)
         }
+        val scanMarker = java.io.File(getExternalFilesDir(null), "tls_scan")
+        if (scanMarker.exists()) {
+            scanMarker.delete()
+            pl.teczar.szuflada.call.PortScanProbe.run(this)
+        }
         val nsdMarker = java.io.File(getExternalFilesDir(null), "tls_discover")
         if (nsdMarker.exists()) {
             nsdMarker.delete()
