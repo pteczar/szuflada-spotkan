@@ -34,13 +34,16 @@ pairing code.
 
 | # | Check | Pass | Stop if |
 |---|---|---|---|
-| 0B.1 | App pairs with the phone's own Wireless debugging over `127.0.0.1`, port discovered via mDNS `_adb-tls-pairing._tcp` | a session opens with the six-digit code | a correct code is rejected twice, or the handshake eats more than two days |
+| 0B.1 | App pairs with the phone's own Wireless debugging over `127.0.0.1`; the pairing port comes from mDNS `_adb-tls-pairing._tcp`, and after pairing the transport port comes from `_adb-tls-connect._tcp` (that service exists only while debugging is running, and its port changes on every toggle) | a session opens with the six-digit code | a correct code is rejected twice, or the handshake eats more than two days |
 | 0B.2 | `id` over that session | `uid=2000(shell) gid=2000` | any `u0_aNN` uid |
 | 0B.3 | Reboot with autostart allowed and Wi-Fi on | daemon back within 60 s; on Android 12 the system may still show one "Zezwól" dialog on the network, which counts as acceptable (one tap, not a pairing code) | a fresh pairing code is demanded, or the daemon never returns |
+| 0B.4 | The app closes its ADB session (and is then force-stopped) while the daemon runs | daemon still alive in `ps -A` as uid 2000, still writing a 10 s clip | the daemon dies with the session — that would break the whole architecture |
 
-If 0A fails, the feature is dead on this phone: fall back to root (same daemon, run as root) because
-Shizuku is not acceptable to the owner. If 0A passes and 0B fails, the same root fallback applies, or
-the project waits for a phone with Android 13+ where the pairing survives reboots.
+If 0A fails, the feature is **cancelled on this device** — not "falls back to root": this phone is
+unrooted, unlocking wipes it, and that cost is outside what the owner accepted. Root is only an explicit
+owner decision, taken with the wipe in front of him. If 0A passes and 0B fails, that is a bug in our
+pairing code and gets fixed — it is not evidence about the platform, and it does not justify waiting for
+new hardware.
 
 ## Stage 0A on this phone — the exact procedure
 
@@ -132,7 +135,9 @@ real call, because a `.m4a` without its `moov` atom is unreadable and only a rea
 
 ## Rollout
 
-1. Merge `feat/call-capture` into `main` only after T8–T12 pass on the live phone. One merge, one
+1. Merge `feat/call-capture` into `main` only after **T1–T8 and T13–T14** pass on the live phone (that is:
+   arming, container, capture at the ear, pipeline and the end-to-end import). Incoming calls and Bluetooth
+   (T9–T10) gate 1.11, not this merge, because they need their own call partners. One merge, one
    build, one APK installed on both devices (the repository convention).
 2. Version `1.10.0 / 203`, Room migration 3 → 4 in the same release.
 3. Variants stay as planned: `Szuflada · Telefon` and `Szuflada · Tablet`, same `applicationId` and
@@ -155,10 +160,41 @@ real call, because a `.m4a` without its `moov` atom is unreadable and only a rea
 - Weekly checks: battery whitelist still present, daemon alive after each reboot, wireless debugging
   state, pairing key still valid. After any system update, re-run T2, T5 and T12 — an update can change
   `adbd` behaviour.
-- The wireless-debugging port is random each time it is enabled: never store it, discover it via mDNS
-  (`_adb-tls-pairing._tcp`) or read it from the dialog.
+- The wireless-debugging port is random each time it is enabled: never store it. First pairing reads
+  `_adb-tls-pairing._tcp`; every later connection (including after a reboot) reads `_adb-tls-connect._tcp`.
+  The app cannot read the system dialog, so mDNS is the only source.
 - The arming state must live in the UI, not only in a log: a user who cannot see it will assume it
   works.
+
+## Rules fixed by the audit (2026-12-12)
+
+These replace the looser wording elsewhere in this file; where the two disagree, this section wins.
+
+1. **Arbiter across processes.** The daemon may not open `AudioRecord` on its own. Before opening it asks
+   the app over the loopback socket for permission and aborts on "busy" (meeting recording) or timeout. Test:
+   meeting in progress + incoming call → exactly one open `AudioRecord` (`dumpsys media.audio_flinger`), no
+   CALL file, one notification, the meeting file intact.
+2. **DAEMON_DOWN needs a heartbeat, not a guess.** The daemon appends a beat every 5 s; the app declares
+   DAEMON_DOWN when the newest beat is older than 90 s. T4/T5 measure the delay from kill to banner.
+3. **One duration rule.** Reference is the daemon's own `call_ms`. Pass = file within 3 s of `call_ms`
+   (start latency plus the 1.5–2 s stop debounce), alarm only above 5 s or below 50%. No other tolerances.
+4. **Silence is not OFF.** A file that exists but carries silence or one side is DEGRADED with a reason
+   ("cisza na linii", "tylko mój głos"); OFF means no file at all — `assert(off ⇒ path == null)`.
+5. **One-sided detection is limited by the HAL.** On this mono mixdown loudness cannot separate the sides,
+   so the RMS watchdog only catches silence. One-sidedness is a manual check in T12 with a stated criterion
+   (no segment attributable to the caller in the transcript), and it is what the kill switch counts.
+6. **T13 gets numbers and an owner.** Pass = the file decodes cleanly, the last sample is within 2 s of the
+   kill, and the app rebuilds the entry as DEGRADED on next start. It runs in phase 3, where start/stop
+   exists — not in phase 2.
+7. **Artifacts are named.** Staged container is ADTS-AAC (or Ogg/Opus); the final `.m4a` is written to
+   `.part`, fsynced, then renamed. A kill during the transcode must make the pipeline restart the transcode,
+   never the call. T2 asserts both artifacts, not "both files".
+8. **The stop-path exception is tested in 1.10.** The probe already saw `IllegalStateException` on
+   `stop()`; 0A.4 and T8 force it and require a finalised file that decodes plus an entry (DEGRADED at
+   worst). Hardening of the encoder is not deferred.
+9. **The daemon is launched detached when testing 0A.3.** `nohup setsid … >/dev/null 2>&1 &`, verified with
+   `ps -A` after `adb kill-server`; otherwise a cable pull kills the shell session, not the daemon, and the
+   test proves nothing.
 
 ## Kill switch
 
