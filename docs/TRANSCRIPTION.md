@@ -25,9 +25,11 @@ transcript is created in `desktop/` on Windows, locally, without sending audio a
 ## Model choice for call recordings (12 December 2026)
 
 `large-v3` (int8, CPU) returned **two lines from 32 s of real call speech** — twice: on the raw
-48 kHz mono file and on the same file band-limited to 200–3400 Hz and resampled to 16 kHz. `medium`
-(int8, CPU) read both attempts correctly, four utterances, both speakers. So the failure is the model,
-not the band: do not "fix" a call transcript by filtering the audio.
+48 kHz mono file and on the same file band-limited to 200–3400 Hz and resampled to 16 kHz. Re-running
+the filtered file on `large-v3` **float32** gave the same two lines, so quantization is ruled out: this
+particular audio defeats that model. `medium` (int8, CPU) read every attempt correctly, four
+utterances, both speakers. So the failure is the model, not the band and not int8: do not "fix" a call
+transcript by filtering the audio.
 
 Consequence: call recordings go through `medium` unless a `large-v3` retry is worth the wait. Check a
 new model against one real call before making it the default for calls — the meeting default above was
