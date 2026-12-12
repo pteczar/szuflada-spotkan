@@ -341,7 +341,32 @@ def _is_gpu_runtime_error(exc: BaseException) -> bool:
     return any(marker in message for marker in markers)
 
 
+def _add_nvidia_dll_dirs() -> None:
+    """Udostępnij CTranslate2 biblioteki cuBLAS/cuDNN z pakietów pip (nvidia-*-cu12).
+
+    Bez tego GPU wygląda na sprawne (model się ładuje), ale pierwsze liczenie kończy się
+    ``RuntimeError: Library cublas64_12.dll is not found`` i skrypt po cichu spada na CPU.
+    """
+    try:
+        import nvidia.cublas  # type: ignore
+        import nvidia.cudnn  # type: ignore
+    except Exception:
+        return
+    for pkg in (nvidia.cublas, nvidia.cudnn):
+        base = Path(pkg.__file__).resolve().parent
+        for sub in ("bin", "lib"):
+            directory = base / sub
+            if directory.is_dir():
+                os.environ["PATH"] = str(directory) + os.pathsep + os.environ.get("PATH", "")
+                if hasattr(os, "add_dll_directory"):
+                    try:
+                        os.add_dll_directory(str(directory))
+                    except Exception:
+                        pass
+
+
 def load_backend(model_name: str, device: str, compute_type: str) -> object:
+    _add_nvidia_dll_dirs()
     """Wczytaj faster-whisper, a gdy go brak — openai-whisper."""
     faster_error: Optional[BaseException] = None
     try:
@@ -511,13 +536,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("audio", nargs="?", help="ścieżka do pliku .m4a (w cudzysłowie, jeśli ma spacje)")
     parser.add_argument(
         "--model",
-        default="small",
-        help="model Whispera: tiny, base, small, medium, large-v3 lub ścieżka (domyślnie: small)",
+        default="large-v3",
+        help="model Whispera: tiny, base, small, medium, large-v3 lub ścieżka (domyślnie: large-v3)",
     )
     parser.add_argument(
         "--language",
-        default="pl",
-        help="język nagrania albo „auto” (domyślnie: pl)",
+        default="auto",
+        help="język nagrania (en, pl, …) albo „auto” — wykrywanie z nagrania (domyślnie: auto)",
     )
     parser.add_argument(
         "--device",

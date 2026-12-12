@@ -134,3 +134,32 @@
 2026-12-10 21:05:27  gotowe (21 s): 2026-12-10_21-03_21-03 — testujemy2.m4a
 2026-12-10 22:00:32  start: G:\My Drive\Szuflada Test\2026-12-10\2026-12-10_21-59_21-59 — testing.m4a
 2026-12-10 22:00:55  gotowe (23 s): 2026-12-10_21-59_21-59 — testing.m4a
+2026-12-11 17:21:41  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:43:04  watcher start: root=G:\My Drive\Szuflada Test model=mobiuslabsgmbh/faster-whisper-large-v3-turbo once=False
+2026-12-11 17:43:04  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:43:11  błąd 4 (6 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a — Sprawdź nazwę modelu (np. small, medium), połączenie sieciowe przy pierwszym pobieraniu wag, wolne miejsce na dysku oraz zgodność --device/--compute-type z tym komputerem. Szczegóły: ValueError: Reque
+2026-12-11 17:44:11  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:44:17  błąd 4 (7 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a — Sprawdź nazwę modelu (np. small, medium), połączenie sieciowe przy pierwszym pobieraniu wag, wolne miejsce na dysku oraz zgodność --device/--compute-type z tym komputerem. Szczegóły: ValueError: Reque
+2026-12-11 17:45:17  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:45:21  błąd 4 (4 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a — Sprawdź nazwę modelu (np. small, medium), połączenie sieciowe przy pierwszym pobieraniu wag, wolne miejsce na dysku oraz zgodność --device/--compute-type z tym komputerem. Szczegóły: ValueError: Reque
+2026-12-11 17:46:21  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:46:26  błąd 4 (4 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a — Sprawdź nazwę modelu (np. small, medium), połączenie sieciowe przy pierwszym pobieraniu wag, wolne miejsce na dysku oraz zgodność --device/--compute-type z tym komputerem. Szczegóły: ValueError: Reque
+2026-12-11 17:47:26  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:47:32  błąd 4 (7 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a — Sprawdź nazwę modelu (np. small, medium), połączenie sieciowe przy pierwszym pobieraniu wag, wolne miejsce na dysku oraz zgodność --device/--compute-type z tym komputerem. Szczegóły: ValueError: Reque
+2026-12-11 17:48:32  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:48:39  błąd 4 (7 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a — Sprawdź nazwę modelu (np. small, medium), połączenie sieciowe przy pierwszym pobieraniu wag, wolne miejsce na dysku oraz zgodność --device/--compute-type z tym komputerem. Szczegóły: ValueError: Reque
+2026-12-11 17:49:39  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:49:47  błąd 4 (8 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a — Sprawdź nazwę modelu (np. small, medium), połączenie sieciowe przy pierwszym pobieraniu wag, wolne miejsce na dysku oraz zgodność --device/--compute-type z tym komputerem. Szczegóły: ValueError: Reque
+2026-12-11 17:50:47  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:50:52  błąd 4 (5 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a — Sprawdź nazwę modelu (np. small, medium), połączenie sieciowe przy pierwszym pobieraniu wag, wolne miejsce na dysku oraz zgodność --device/--compute-type z tym komputerem. Szczegóły: ValueError: Reque
+2026-12-11 17:51:52  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 17:51:57  błąd 4 (5 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a — Sprawdź nazwę modelu (np. small, medium), połączenie sieciowe przy pierwszym pobieraniu wag, wolne miejsce na dysku oraz zgodność --device/--compute-type z tym komputerem. Szczegóły: ValueError: Reque
+2026-12-11 17:52:32  watcher start: root=G:\My Drive\Szuflada Test model=mobiuslabsgmbh/faster-whisper-large-v3-turbo once=False
+2026-12-11 17:52:32  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 18:07:56  watcher start: root=G:\My Drive\Szuflada Test model=mobiuslabsgmbh/faster-whisper-large-v3-turbo once=False
+2026-12-11 18:07:56  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-11 18:11:27  watcher start: root=G:\My Drive\Szuflada Test model=Systran/faster-whisper-large-v3 once=False
+2026-12-11 18:11:27  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-12 01:28:39  gotowe (26232 s): 2026-12-11_16-32_17-19 — Akamai Interview Alan Williams.m4a
+2026-12-12 01:29:39  start: G:\My Drive\Szuflada Test\2026-12-11\2026-12-11_20-47_20-47 — hdhchc.m4a
+2026-12-12 01:29:59  gotowe (20 s): 2026-12-11_20-47_20-47 — hdhchc.m4a

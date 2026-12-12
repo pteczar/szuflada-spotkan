@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 TRANSCRIBE = HERE / "whisper_transcribe.py"
 LOG = HERE / "watcher.log"
 DEFAULT_ROOT = Path(r"G:\My Drive\Szuflada Test")
-DEFAULT_MODEL = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+DEFAULT_MODEL = "Systran/faster-whisper-large-v3"
 
 
 def log(message: str) -> None:
@@ -57,12 +57,12 @@ def needs_transcript(audio: Path, settle_seconds: int) -> bool:
         return False
 
 
-def transcribe(audio: Path, model: str) -> bool:
+def transcribe(audio: Path, model: str, language: str, device: str, compute: str) -> bool:
     log(f"start: {audio}")
     started = time.time()
     result = subprocess.run(
         [sys.executable, str(TRANSCRIBE), str(audio), "--model", model,
-         "--device", "cpu", "--compute-type", "int8"],
+         "--language", language, "--device", device, "--compute-type", compute],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     took = time.time() - started
@@ -74,14 +74,14 @@ def transcribe(audio: Path, model: str) -> bool:
     return False
 
 
-def sweep(root: Path, model: str, settle_seconds: int, limit: int | None) -> int:
+def sweep(root: Path, model: str, language: str, device: str, compute: str, settle_seconds: int, limit: int | None) -> int:
     if not root.exists():
         log(f"brak folderu: {root}")
         return 0
     done = 0
     for audio in sorted(root.rglob("*.m4a")):
         if needs_transcript(audio, settle_seconds):
-            if transcribe(audio, model):
+            if transcribe(audio, model, language, device, compute):
                 done += 1
             if limit is not None and done >= limit:
                 break
@@ -91,7 +91,10 @@ def sweep(root: Path, model: str, settle_seconds: int, limit: int | None) -> int
 def main() -> int:
     parser = argparse.ArgumentParser(description="Transkrybuj nowe nagrania z folderu Dysku.")
     parser.add_argument("--root", default=str(DEFAULT_ROOT), help="folder spotkań na Dysku")
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="model Whispera (domyślnie large-v3-turbo)")
+    parser.add_argument("--language", default="auto", help="język nagrania albo auto (domyślnie auto)")
+    parser.add_argument("--device", default="cuda", help="cuda albo cpu (domyślnie cuda, skrypt sam spada na CPU)")
+    parser.add_argument("--compute-type", default="int8", help="typ obliczeń faster-whisper")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="model Whispera (domyślnie large-v3)")
     parser.add_argument("--interval", type=int, default=120, help="przerwa między przebiegami w sekundach")
     parser.add_argument("--settle", type=int, default=45, help="ile sekund plik musi poleżeć, zanim go ruszę")
     parser.add_argument("--limit", type=int, default=None, help="maksymalnie tyle nagrań w jednym przebiegu")
@@ -101,11 +104,11 @@ def main() -> int:
     root = Path(args.root)
     log(f"watcher start: root={root} model={args.model} once={args.once}")
     if args.once:
-        count = sweep(root, args.model, args.settle, args.limit)
+        count = sweep(root, args.model, args.language, args.device, args.compute_type, args.settle, args.limit)
         log(f"przebieg zakończony, transkrypcji: {count}")
         return 0
     while True:
-        sweep(root, args.model, args.settle, args.limit)
+        sweep(root, args.model, args.language, args.device, args.compute_type, args.settle, args.limit)
         time.sleep(max(30, args.interval))
 
 

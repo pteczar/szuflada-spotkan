@@ -7,3 +7,9 @@ oauth.properties
 *.keystore
 .idea/
 .DS_Store
+
+# Artefakty budowania i logi — w repo tylko źródła. Wydania idą przez GitHub Releases.
+wydanie/*.apk
+wydanie/*.apk.sha256
+*.aab
+desktop/watcher.log
