@@ -52,7 +52,8 @@ fun SettingsScreen(
     onPickNotesFolder: () -> Unit = {},
     themeMode: String = "system",
     onThemeMode: (String) -> Unit = {},
-    onOpenHelp: () -> Unit = {}
+    onOpenHelp: () -> Unit = {},
+    onOpenPairing: () -> Unit = {}
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -95,6 +96,16 @@ fun SettingsScreen(
         ) {
             // Pomoc na samym wierzchu: użytkownik szuka jej wtedy, gdy czegoś nie rozumie,
             // a nie po przewinięciu całego ekranu ustawień.
+            if (hasTelephony) {
+                Text("Nagrywanie rozmów", style = MaterialTheme.typography.titleMedium)
+                MetaText(
+                    "Telefon nie pyta o zgodę na nowy klucz debugowania, więc po reinstalacji " +
+                        "aplikacja nie uzbroi nagrywania bez komputera. Parowanie kodem dodaje nasz " +
+                        "klucz do zaufanych i rozwiązuje to na stałe."
+                )
+                SecondaryAction("Parowanie z telefonem", onOpenPairing)
+            }
+
             Text("Pomoc", style = MaterialTheme.typography.titleMedium)
             MetaText(
                 "Instrukcja: nagrywanie spotkań i rozmów, transkrypty, Dysk i oznaczenia na liście."

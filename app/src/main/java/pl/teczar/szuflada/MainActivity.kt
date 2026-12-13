@@ -66,6 +66,9 @@ sealed interface Screen {
         val highlightQuery: String? = null
     ) : Screen
     data object Settings : Screen
+
+    /** Parowanie z telefonem: dodaje klucz aplikacji do zaufanych bez komputera. */
+    data object Pairing : Screen
     /** Instrukcja obsługi: uzbrajanie rozmów, transkrypty, Dysk, oznaczenia. */
     data object Help : Screen
     /** Przeglądarka folderów Dysku; `forNotes` wybiera folder eksportu notatek, nie bibliotekę. */
@@ -574,9 +577,13 @@ private fun AppRoot(
                 onBack = { onNavigate(Screen.Library) },
                 onOpenFolders = { onNavigate(Screen.FolderBrowser(forNotes = false)) },
                 onPickNotesFolder = { onNavigate(Screen.FolderBrowser(forNotes = true)) },
-                onOpenHelp = { onNavigate(Screen.Help) }
+                onOpenHelp = { onNavigate(Screen.Help) },
+                onOpenPairing = { onNavigate(Screen.Pairing) }
             )
         }
+        Screen.Pairing -> pl.teczar.szuflada.ui.pairing.PairingScreen(
+            onBack = { onNavigate(Screen.Settings) }
+        )
         Screen.Help -> pl.teczar.szuflada.ui.help.HelpScreen(
             onBack = { onNavigate(Screen.Library) }
         )
