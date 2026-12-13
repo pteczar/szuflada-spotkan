@@ -233,6 +233,10 @@ internal object CallImporter {
             }
             val now = System.currentTimeMillis()
 
+            // Rejestr połączeń jest jedynym miejscem, gdzie numer jest także dla rozmów
+            // wychodzących; szukamy dopiero tutaj, bo sesja jest już domknięta i znamy jej koniec.
+            val caller = CallerLookup.find(context, startUtcMs, endUtcMs)
+
             db.withTransaction {
                 val existing = db.meetingDao().byId(meetingId)
                 if (existing == null) {
@@ -246,8 +250,10 @@ internal object CallImporter {
                             zoneId = zone,
                             localStartDate = localDate,
                             durationMs = duration,
-                            topic = null,
-                            topicMode = TopicMode.NONE.name,
+                            // Kto dzwonił, jeśli telefon to wie: nazwa z kontaktów albo numer.
+                            // Puste pole zostaje puste — ręczna edycja i „Zmień temat” bez zmian.
+                            topic = caller?.label,
+                            topicMode = if (caller != null) TopicMode.USER.name else TopicMode.NONE.name,
                             interrupted = silent,
                             createdAt = now,
                             updatedAt = now,
@@ -261,6 +267,7 @@ internal object CallImporter {
                 } else {
                     db.meetingDao().update(
                         existing.copy(
+                            topic = existing.topic ?: caller?.label,
                             durationMs = duration,
                             endUtcMs = endUtcMs,
                             kind = MeetingKind.CALL.name,

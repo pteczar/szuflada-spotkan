@@ -76,6 +76,7 @@ import pl.teczar.szuflada.data.MeetingRow
 import pl.teczar.szuflada.rec.RecordingUiState
 import pl.teczar.szuflada.ui.components.mergeForA11y
 import pl.teczar.szuflada.ui.components.DividerSoft
+import pl.teczar.szuflada.ui.components.DualRecordAction
 import pl.teczar.szuflada.ui.components.EmptyBlock
 import pl.teczar.szuflada.ui.components.MetaText
 import pl.teczar.szuflada.ui.components.focusRing
@@ -142,14 +143,31 @@ fun LibraryScreen(
                     // Na tablecie pełna szerokość robiła z tego pas 1000 dp — pigułka ma sens
                     // do ~420 dp i jest wyśrodkowana, a na telefonie wypełnia dostępne miejsce.
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        RecordAction(
-                            label = "Nagraj spotkanie",
-                            onClick = onStartRecording,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 420.dp)
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        )
+                        // Na telefonie dwie akcje, na czytniku jedna: czytnik nie dzwoni,
+                        // więc połowa „Rozmowa” byłaby martwym guzikiem.
+                        val telephony = androidx.compose.ui.platform.LocalContext.current.packageManager
+                            .hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY)
+                        if (telephony && onArmCall != null) {
+                            DualRecordAction(
+                                onMeeting = onStartRecording,
+                                onCall = onArmCall,
+                                callEnabled = !callArmed,
+                                callHint = if (callArmed) "nagrywa się sama" else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 420.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
+                        } else {
+                            RecordAction(
+                                label = "Nagraj spotkanie",
+                                onClick = onStartRecording,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 420.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -189,28 +207,34 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    // Pięć ikon w pasku przestawało być dotykalne przy czcionce 1,3x, a trzy z nich
-                    // (TXT, kosz, pomoc) są rzadkie — dlatego mieszkają w jednym menu.
+                    // Wariant B: cztery rzadkie akcje wracają do paska jako ikony, a pomoc —
+                    // jedyna, która się nie mieści przy czcionce 1,3x — zostaje w menu z ikoną.
+                    IconButton(onClick = onAssignTxt) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_txt),
+                            contentDescription = "Przypisz transkrypt TXT"
+                        )
+                    }
+                    IconButton(onClick = onOpenTrash) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_delete),
+                            contentDescription = "Usunięte z urządzenia"
+                        )
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_settings),
+                            contentDescription = "Ustawienia i Dysk Google"
+                        )
+                    }
                     Box {
                         IconButton(onClick = { showMenu = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "Więcej")
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(
-                                text = { Text("Przypisz transkrypt TXT") },
-                                onClick = { showMenu = false; onAssignTxt() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Usunięte z urządzenia") },
-                                onClick = { showMenu = false; onOpenTrash() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Pomoc") },
+                                text = { MenuRow(pl.teczar.szuflada.R.drawable.ic_help, "Pomoc i instrukcja") },
                                 onClick = { showMenu = false; onOpenHelp() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Ustawienia i Dysk Google") },
-                                onClick = { showMenu = false; onOpenSettings() }
                             )
                         }
                     }
@@ -267,7 +291,9 @@ fun LibraryScreen(
             ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
+                // Dolny zapas na przycisk nagrywania: podzielony przycisk jest wyższy od
+                // poprzedniego, a ostatni wiersz listy wjeżdżał pod niego.
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)
             ) {
                 itemsIndexed(state.rows, key = { _, row -> row.meeting.id }) { index, row ->
                     MeetingRowItem(
@@ -683,5 +709,19 @@ private fun ArmedCallBanner(since: String?, onStop: () -> Unit) {
         TextButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp)) {
             Text("Zatrzymaj")
         }
+    }
+}
+
+/** Pozycja menu: ikona i podpis w jednej linii — menu bez ikon wyglądało jak lista tekstu. */
+@Composable
+private fun MenuRow(iconRes: Int, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            painter = androidx.compose.ui.res.painterResource(iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(label)
     }
 }

@@ -100,6 +100,16 @@ class MainActivity : ComponentActivity() {
 
     private val notificationsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /** Uzbrojenie czeka na wynik pytania o rejestr połączeń; odmowa i tak uzbraja. */
+    private var pendingArmAfterPermission: (() -> Unit)? = null
+    private val callerPermissions = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        pl.teczar.szuflada.call.CallArmer.markCallerPermissionAsked(this)
+        pendingArmAfterPermission?.invoke()
+        pendingArmAfterPermission = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // BOOX domyślnie rysuje białe ikony paska statusu na jasnym tle aplikacji — pasek
@@ -182,24 +192,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestMic = { requestMicAndStart() },
                     onRecordStart = { startRecording() },
-                    onArmCall = {
-                        lifecycleScope.launch {
-                            val call = pl.teczar.szuflada.call.CallArmer
-                            if (call.isArmed(applicationContext)) {
-                                libraryMessage = call.stopAndImport(applicationContext)
-                            } else {
-                                val result = withContext(Dispatchers.IO) {
-                                    call.arm(applicationContext)
-                                }
-                                libraryMessage = when (result) {
-                                    is pl.teczar.szuflada.call.CallArmer.Result.Armed ->
-                                        "Nagrywanie rozmowy gotowe — dzwoń normalnie."
-                                    is pl.teczar.szuflada.call.CallArmer.Result.Failed ->
-                                        result.message
-                                }
-                            }
-                        }
-                    },
+                    onArmCall = { armCallRecording() },
                     onRecordStop = {
                         val expected = RecordingRepository.lastCompletedMeetingId.value
                         RecordingRepository.stop(this)
@@ -271,6 +264,48 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notificationsPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    /**
+     * Uzbrajanie z pytaniem o numer rozmówcy. Odmowa nie blokuje nagrywania: bez rejestru
+     * połączeń wpis po prostu nie dostanie nazwy, a reszta działa jak dotąd.
+     */
+    private fun armCallRecording() {
+        if (pendingArmAfterPermission == null &&
+            android.content.pm.PackageManager.PERMISSION_GRANTED !=
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) &&
+            pl.teczar.szuflada.call.CallArmer.shouldAskForCallerPermission(this)
+        ) {
+            pendingArmAfterPermission = { doArmCallRecording() }
+            callerPermissions.launch(
+                arrayOf(
+                    Manifest.permission.READ_CALL_LOG,
+                    Manifest.permission.READ_CONTACTS
+                )
+            )
+            return
+        }
+        doArmCallRecording()
+    }
+
+    private fun doArmCallRecording() {
+        pendingArmAfterPermission = null
+        lifecycleScope.launch {
+            val call = pl.teczar.szuflada.call.CallArmer
+            if (call.isArmed(applicationContext)) {
+                libraryMessage = call.stopAndImport(applicationContext)
+            } else {
+                val result = withContext(Dispatchers.IO) {
+                    call.arm(applicationContext)
+                }
+                libraryMessage = when (result) {
+                    is pl.teczar.szuflada.call.CallArmer.Result.Armed ->
+                        "Nagrywanie rozmowy gotowe — dzwoń normalnie."
+                    is pl.teczar.szuflada.call.CallArmer.Result.Failed ->
+                        result.message
+                }
             }
         }
     }

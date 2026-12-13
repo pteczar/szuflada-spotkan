@@ -166,6 +166,17 @@ object CallArmer {
         return System.currentTimeMillis() - last < HEARTBEAT_TIMEOUT_MS
     }
 
+    /**
+     * Pytamy o rejestr połączeń raz. Po odmowie nie wracamy z tym samym oknem przy każdym
+     * uzbrojeniu — użytkownik wie, że może to włączyć w ustawieniach systemowych.
+     */
+    fun shouldAskForCallerPermission(context: Context): Boolean =
+        !prefs(context).getBoolean(KEY_CALLER_ASKED, false)
+
+    fun markCallerPermissionAsked(context: Context) {
+        prefs(context).edit().putBoolean(KEY_CALLER_ASKED, true).apply()
+    }
+
     /** Godzina uzbrojenia do paska na liście: `01:00` z nazwy katalogu sesji. */
     fun armedSinceLabel(context: Context): String? {
         val name = armedSession(context)?.name ?: return null
@@ -244,6 +255,7 @@ object CallArmer {
             "adb_wifi_enabled"
         ) == 1
     }.getOrDefault(false)
+    private const val KEY_CALLER_ASKED = "caller_asked"
     private const val KEY_ARMED = "armed_session"
     private const val STOP_TIMEOUT_MS = 120_000L
     // Demon pisze `TICK` co 5 s; 15 s daje dwa spóźnione znaki życia, zanim uznamy go za martwego.

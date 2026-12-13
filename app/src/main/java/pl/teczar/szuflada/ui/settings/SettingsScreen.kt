@@ -25,6 +25,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,11 @@ fun SettingsScreen(
     val context = LocalContext.current
     // Na czytniku nie ma modemu, więc sekcja o nagrywaniu rozmów byłaby instrukcją do przycisków,
     // których tam nie ma.
+    // Odwołanie klucza odcina jedyną działającą drogę do nagrywania rozmów, a przycisk stoi
+    // w przewijanym ekranie — bez pytania wystarczyło jedno niechciane dotknięcie.
+    var confirmRevoke by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
     val hasTelephony = context.packageManager
         .hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY)
 
@@ -170,7 +176,7 @@ fun SettingsScreen(
                 state.callKeyFingerprint?.let { "Odcisk klucza: $it" }
                     ?: "Brak klucza — pierwsze uzbrojenie go utworzy."
             )
-            SecondaryAction("Odwołaj dostęp powłoki", { vm.revokeCallAccess() })
+            SecondaryAction("Odwołaj dostęp powłoki", { confirmRevoke = true })
             SecondaryAction(
                 "Otwórz opcje programisty",
                 { (context as? Activity)?.let { vm.openDeveloperSettings(it) } }
@@ -185,6 +191,30 @@ fun SettingsScreen(
                 { (context as? Activity)?.let { vm.requestDndAccess(it) } }
             )
 
+            }
+
+            if (confirmRevoke) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { confirmRevoke = false },
+                    title = { Text("Odwołać dostęp powłoki?") },
+                    text = {
+                        Text(
+                            "Kasuje klucz aplikacji. Nagrywanie rozmów przestanie działać, dopóki " +
+                                "telefon nie zatwierdzi nowego klucza. Tej czynności nie cofa jeden " +
+                                "przycisk — nowy klucz trzeba parować albo zatwierdzić przy komputerze."
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = { confirmRevoke = false; vm.revokeCallAccess() }
+                        ) { Text("Odwołaj") }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { confirmRevoke = false }) {
+                            Text("Anuluj")
+                        }
+                    }
+                )
             }
 
             DividerSoft()

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,20 +47,33 @@ import pl.teczar.szuflada.ui.theme.SzufladaColors
  */
 private data class HelpSection(val title: String, val body: String)
 
+/** Ikony rozdziałów w tej samej kolejności co SECTIONS — rozdział bez ikony wyglądał jak akapit. */
+private val SECTION_ICONS = listOf(
+    pl.teczar.szuflada.R.drawable.ic_wave,
+    pl.teczar.szuflada.R.drawable.ic_call,
+    pl.teczar.szuflada.R.drawable.ic_txt,
+    pl.teczar.szuflada.R.drawable.ic_cloud,
+    pl.teczar.szuflada.R.drawable.ic_info
+)
+
 private val SECTIONS = listOf(
     HelpSection(
         "Nagrywanie spotkania",
-        "Dotknij „Nagraj spotkanie” na dole listy. Nagranie idzie z mikrofonu telefonu i działa " +
-            "bez internetu. Zatrzymujesz je tym samym przyciskiem, a wpis pojawia się na liście " +
+        "Na telefonie dolny przycisk ma dwie połowy: dotknij lewej — „Spotkanie”. Na czytniku " +
+            "jest jeden przycisk „Nagraj spotkanie”. Nagranie idzie z mikrofonu i działa bez " +
+            "internetu. Zatrzymujesz je tym samym przyciskiem, a wpis pojawia się na liście " +
             "i wysyła się na Dysk, gdy sieć wróci."
     ),
     HelpSection(
         "Nagrywanie rozmów telefonicznych",
-        "Dotknij słuchawki w prawym górnym rogu. Od tej chwili telefon nasłuchuje: każda rozmowa " +
-            "nagra się sama, obie strony, a nagranie zamknie się 25 sekund po jej zakończeniu. " +
-            "Pod nagłówkiem listy pojawi się pasek „Nasłuch rozmów od HH:MM” z przyciskiem " +
-            "„Zatrzymaj”. Rozmowy przez internet (WhatsApp, Telegram) nagrywają się tylko " +
-            "z mikrofonu, czyli słychać Ciebie — wiersz dostanie wtedy oznaczenie „Jedna strona”."
+        "Dotknij prawej połowy dolnego przycisku — „Rozmowa” (ta sama akcja jest pod słuchawką " +
+            "w pasku u góry). Od tej chwili telefon nasłuchuje: każda rozmowa nagra się sama, obie " +
+            "strony, a nagranie zamknie się 25 sekund po jej zakończeniu. Prawa połowa przycisku " +
+            "gaśnie i podpisuje się „nagrywa się sama”, a nad listą pojawia się pasek „Nasłuch " +
+            "od HH:MM” z przyciskiem „Zatrzymaj”. Jeśli telefon zna rozmówcę, wpis dostanie jego " +
+            "nazwę albo numer — inaczej zostaje „Rozmowa · HH:MM”. Rozmowy przez internet " +
+            "(WhatsApp, Telegram) nagrywają się tylko z mikrofonu, czyli słychać Ciebie — wiersz " +
+            "dostanie wtedy oznaczenie „Jedna strona”."
     ),
     HelpSection(
         "Transkrypt i pliki TXT",
@@ -119,7 +133,16 @@ fun HelpScreen(onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(section.title, style = MaterialTheme.typography.titleMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(SECTION_ICONS.getOrElse(index) { pl.teczar.szuflada.R.drawable.ic_info }),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = SzufladaColors.Ink
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(section.title, style = MaterialTheme.typography.titleMedium)
+                        }
                         Icon(
                             imageVector = if (open) Icons.Filled.KeyboardArrowUp
                             else Icons.Filled.KeyboardArrowDown,

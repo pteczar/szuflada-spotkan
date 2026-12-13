@@ -139,6 +139,77 @@ fun RecordAction(
     }
 }
 
+/**
+ * Dwie akcje nagrywania w jednym pasku — tylko na telefonie. Spotkanie zostaje po lewej (czerwona
+ * kropka jak dotąd), rozmowa po prawej. Gdy nasłuch jest uzbrojony, prawa połowa gaśnie i mówi
+ * dlaczego: wcześniej przycisk wyglądał identycznie w obu stanach i nie było widać, że coś trwa.
+ */
+@Composable
+fun DualRecordAction(
+    onMeeting: () -> Unit,
+    onCall: () -> Unit,
+    callEnabled: Boolean,
+    callHint: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .border(1.5.dp, SzufladaColors.Ink, RoundedCornerShape(28.dp)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(enabled = true, onClick = onMeeting)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(SzufladaColors.Record)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Spotkanie", style = MaterialTheme.typography.labelLarge)
+        }
+        Box(Modifier.width(1.5.dp).height(56.dp).background(SzufladaColors.Ink))
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(enabled = callEnabled, onClick = onCall)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_call),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = if (callEnabled) SzufladaColors.Ink else SzufladaColors.InkMuted.copy(alpha = 0.5f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(
+                    "Rozmowa",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (callEnabled) SzufladaColors.Ink else SzufladaColors.InkMuted.copy(alpha = 0.6f)
+                )
+                if (!callEnabled && callHint != null) {
+                    Text(
+                        callHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SzufladaColors.InkMuted
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun StopAction(onClick: () -> Unit, modifier: Modifier = Modifier) {
     OutlinedButton(
