@@ -198,7 +198,18 @@ internal object CallImporter {
         // znaczy, że demon nie dostał audio (np. brak atrybucji albo rozmowa nie trwała).
         val header = if (source.name.endsWith(".wav", ignoreCase = true)) 44L else 0L
         val peak = CallTranscoder.pcmPeak(source, header)
-        val pcmDuration = CallTranscoder.pcmDurationMs(source, sampleRate, channels)
+        val bytesPerSecond = sampleRate.toLong() * channels * 2L
+        // Demon dopisuje po rozmowie kilkanaście sekund ciszy do auto-stopu, a `CALL SEG_CLOSE`
+        // wskazuje ostatni bajt rozmowy. Bez tego cięcia wpis miał 01:25 dla rozmowy 50 s.
+        // Nagranie z mikrofonu (VoIP) nie ma granic trybu rozmowy, więc jego nie ruszamy.
+        val segmentEnd = if (source == voipPcm) 0L else lastCallSegmentEnd(File(dir, "daemon.log"))
+        val audioBytes = (source.length() - header).coerceAtLeast(0L)
+        val cut = if (segmentEnd > 0L && bytesPerSecond > 0L) {
+            minOf(audioBytes, segmentEnd + 500L * bytesPerSecond / 1000L)
+        } else {
+            audioBytes
+        }
+        val pcmDuration = if (bytesPerSecond > 0L) cut * 1000L / bytesPerSecond else 0L
         if (pcmDuration < 500L) {
             // Za krótkie, żeby było rozmową. Świeżą sesję zostawiamy człowiekowi (może właśnie trwa),
             // ale starszą niż doba kasujemy: inaczej każde uruchomienie raportuje dziesiątki
@@ -212,12 +223,15 @@ internal object CallImporter {
         }
 
         val journal = File(dir, "frames.adts")
+        val encodeStart = System.currentTimeMillis()
         val transcoded = CallTranscoder.pcmToAdtsJournal(
             pcm = source,
             journal = journal,
             sampleRate = sampleRate,
-            channels = channels
+            channels = channels,
+            maxBytes = cut
         )
+        Log.d("Szuflada", "import.encode mid=$meetingId ms=${System.currentTimeMillis() - encodeStart} bytes=$cut")
         if (!transcoded.ok) return SessionResult.Failed(transcoded.error ?: "transkodowanie nie powiodło się")
 
         val startedAt = startedAtOf(dir.name, sidecar?.optLong("startedAt", 0L) ?: 0L)
@@ -239,13 +253,17 @@ internal object CallImporter {
             completed = true
         )
 
+        val muxStart = System.currentTimeMillis()
         val muxed = RecordingMuxer.mux(context, meetingId, meta, journal)
+        Log.d("Szuflada", "import.mux mid=$meetingId ms=${System.currentTimeMillis() - muxStart}")
         if (!muxed.ok) return SessionResult.Failed(muxed.error ?: "muxowanie nie powiodło się")
 
+        val saveStart = System.currentTimeMillis()
         val saved = persist(
             context, meetingId, meta, muxed.path, muxed.sizeBytes, muxed.durationMs, peak <= 0, captureSource,
             isVoip = source == voipPcm
         )
+        Log.d("Szuflada", "import.persist mid=$meetingId ms=${System.currentTimeMillis() - saveStart}")
         if (!saved) return SessionResult.Failed("zapis wpisu nie powiódł się")
 
         journal.delete()

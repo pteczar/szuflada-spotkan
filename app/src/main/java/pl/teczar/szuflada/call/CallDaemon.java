@@ -136,6 +136,7 @@ public final class CallDaemon {
         OutputStream out = null;
         // Widoczna także po wyjściu z `try`, żeby domknąć ostatnią granicę rozmowy.
         boolean callActive = false;
+        long callEndedAt = 0L;
         try {
             record.startRecording();
             System.out.println("READY " + pcmPath + " state=" + record.getState()
@@ -201,7 +202,8 @@ public final class CallDaemon {
                         System.out.println("CALL SEG_OPEN bytes=" + bytes + " at=" + System.currentTimeMillis());
                     } else if (!inCallNow && callActive) {
                         callActive = false;
-                        System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + System.currentTimeMillis());
+                        callEndedAt = System.currentTimeMillis();
+                        System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + callEndedAt);
                     }
                     if (out != null) {
                         out.write(buf, 0, read);
@@ -235,6 +237,15 @@ public final class CallDaemon {
                     }
                     if (CallSilenceRule.isCallOver(sawAudio, silentSince == 0L ? 0L : nowMs - silentSince)) {
                         System.out.println("AUTO_STOP silenceMs=" + (nowMs - silentSince) + " at=" + now());
+                        new FileOutputStream(stop).close();
+                        break;
+                    }
+                    // Rozmowa telefoniczna jest skończona, gdy system wychodzi z trybu rozmowy.
+                    // Czekanie na ciszę trzymało nagranie i pasek nagrywania jeszcze 27 s po
+                    // rozłączeniu, a do pliku trafiał ogon ciszy (13.12, zgłoszenie właściciela).
+                    if (!callActive && callEndedAt > 0L && nowMs - callEndedAt > 5_000L) {
+                        System.out.println("AUTO_STOP reason=call endedMs=" + (nowMs - callEndedAt)
+                                + " at=" + now());
                         new FileOutputStream(stop).close();
                         break;
                     }
@@ -277,6 +288,9 @@ public final class CallDaemon {
         } catch (Throwable t) {
             System.out.println("CALL_ENDED_BROADCAST failed " + t);
         }
+        // Sesja zamknięta — proces nie ma czego pilnować. Żywy proces trzymał ikonę nagrywania
+        // na pasku statusu długo po rozmowie (13.12, zgłoszenie właściciela).
+        System.exit(0);
     }
 
     /** Build a recorder with a shell-attributed context; without it Android 12 delivers silence. */
