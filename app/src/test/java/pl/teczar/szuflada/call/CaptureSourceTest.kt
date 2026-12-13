@@ -123,6 +123,9 @@ class CaptureSourceTest {
         assertEquals(3840000L, segments[1].startByte)
         assertEquals(7200000L, segments[1].endByte)
         assertTrue(CallImporter.readVoipSegments(log).isEmpty())
+        // Import tnie nagranie na granicy z logu: po rozmowie demon dopisuje jeszcze ciszę
+        // do auto-stopu i wpis pokazywał 00:34 zamiast 00:50 (13.12, test właściciela).
+        assertEquals(7200000L, CallImporter.lastCallSegmentEnd(log))
     }
 
     @Test

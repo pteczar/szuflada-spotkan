@@ -181,58 +181,6 @@ internal object CallTranscoder {
         return bytes * 1000L / bytesPerSecond
     }
 
-    /**
-     * Ile bajtów audio warto zakodować: po rozłączeniu demon zostawia kilkanaście sekund ciszy
-     * (auto-stop), a wpis w bibliotece pokazywał 01:14 dla rozmowy 59 s. Zwraca długość do
-     * ostatniej próbki głośniejszej niż [threshold] plus [padMs] ms ogona, żeby nie uciąć
-     * ostatniego słowa. 0 = w pliku nie ma nic słyszalnego.
-     */
-    fun audibleLength(
-        pcm: File,
-        sampleRate: Int,
-        channels: Int,
-        threshold: Int = 300,
-        padMs: Int = 500
-    ): Long {
-        if (!pcm.isFile) return 0L
-        val header = wavHeaderLength(pcm)
-        val total = pcm.length() - header
-        if (total <= 0L) return 0L
-        val frame = (2 * channels).coerceAtLeast(2)
-        val block = (64 * 1024 / frame) * frame
-        val buf = ByteArray(block)
-        val bytesPerSecond = sampleRate.toLong() * frame
-        try {
-            java.io.RandomAccessFile(pcm, "r").use { raf ->
-                var end = (total / frame) * frame
-                while (end > 0L) {
-                    val start = maxOf(0L, end - block)
-                    val len = (end - start).toInt()
-                    if (len < frame) break
-                    raf.seek(header + start)
-                    raf.readFully(buf, 0, len)
-                    var i = ((len / frame) - 1) * frame
-                    while (i >= 0) {
-                        val lo = buf[i].toInt() and 0xFF
-                        val hi = buf[i + 1].toInt()
-                        val sample = (hi shl 8) or lo
-                        val abs = if (sample < 0) -sample else sample
-                        if (abs >= threshold) {
-                            val offset = start + i + frame
-                            val padded = offset + padMs * bytesPerSecond / 1000L
-                            return minOf(total, padded)
-                        }
-                        i -= frame
-                    }
-                    end = start
-                }
-            }
-        } catch (t: Throwable) {
-            return 0L
-        }
-        return 0L
-    }
-
     /** Szczyt amplitudy PCM (0 = cisza, czyli nic nie zostało przechwycone). Liczony strumieniowo. */
     fun pcmPeak(pcm: File, headerBytes: Long = 0L): Int {
         if (!pcm.isFile || pcm.length() <= headerBytes) return 0

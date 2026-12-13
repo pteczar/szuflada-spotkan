@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import pl.teczar.szuflada.data.FileRole
 import pl.teczar.szuflada.data.MeetingEntity
@@ -41,6 +42,12 @@ internal object CallImporter {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = AtomicBoolean(false)
+    /**
+     * Import potrafi być wołany z dwóch miejsc naraz (odbiornik po rozmowie i wejście do aplikacji).
+     * Dwa kodery piszące do tej samej sesji zamieniły jedną rozmowę w plik 00:34 (13.12),
+     * więc wszystkie wywołania przechodzą przez jeden zamek.
+     */
+    private val importLock = kotlinx.coroutines.sync.Mutex()
 
     data class Outcome(
         val imported: Int = 0,
@@ -70,7 +77,10 @@ internal object CallImporter {
         }
     }
 
-    suspend fun importPendingNow(context: Context): Outcome {
+    suspend fun importPendingNow(context: Context): Outcome =
+        importLock.withLock { importPendingLocked(context) }
+
+    private suspend fun importPendingLocked(context: Context): Outcome {
         if (!ServiceLocator.requireInitialized()) ServiceLocator.init(context)
         val root = sessionsDir(context)
         val sessions = root.listFiles()
@@ -406,6 +416,26 @@ internal object CallImporter {
     /** Granice rozmów telefonicznych — tryb MODE_IN_CALL, zapisywany jako `CALL SEG_*`. */
     internal fun readCallSegments(log: File): List<VoipSegment> = readSegments(log, "CALL")
 
+    /**
+     * Ostatnia granica końca rozmowy z logu demona, w bajtach PCM. Po niej demon nagrywa jeszcze
+     * kilkanaście sekund ciszy do auto-stopu — import ma kodować tylko to, co przed nią.
+     */
+    internal fun lastCallSegmentEnd(log: File): Long {
+        if (!log.isFile) return 0L
+        var last = 0L
+        runCatching {
+            log.useLines { lines ->
+                lines.forEach { line ->
+                    if (line.startsWith("CALL SEG_CLOSE bytes=")) {
+                        val value = line.substringAfter("bytes=").substringBefore(' ').toLongOrNull()
+                        if (value != null) last = value
+                    }
+                }
+            }
+        }
+        return last
+    }
+
     internal fun readSegments(log: File, prefix: String): List<VoipSegment> = runCatching {
         if (!log.isFile) return emptyList()
         val open = Regex("""$prefix SEG_OPEN bytes=(\d+) at=(\d+)""")
@@ -537,20 +567,23 @@ internal object CallImporter {
         // więc cisza nigdy nie była ciszą i stan „Nie nagrano" był nieosiągalny (13.12, przegląd).
         val header = if (audio.name.endsWith(".wav", ignoreCase = true)) 44L else 0L
         val peak = CallTranscoder.pcmPeak(audio, header)
-        // Cisza po rozłączeniu nie jest częścią rozmowy: demon zostawiał jej kilkanaście sekund
-        // i wpis pokazywał 01:14 dla rozmowy 59 s (13.12, test właściciela).
-        val audible = CallTranscoder.audibleLength(audio, sampleRate, channels)
         val bytesPerSecond = sampleRate.toLong() * channels * 2L
-        val durationMs = if (audible > 0L && bytesPerSecond > 0L) {
-            audible * 1000L / bytesPerSecond
+        // Koniec rozmowy zna demon: `CALL SEG_CLOSE bytes=` wskazuje ostatni bajt rozmowy, a za nim
+        // zostaje kilkanaście sekund ciszy do auto-stopu. Cięcie po „ostatnim głośnym miejscu"
+        // ucinało ciche fragmenty (13.12: rozmowa 50 s, wpis 34 s), więc używamy granicy z logu.
+        val segmentEnd = lastCallSegmentEnd(File(dir, "daemon.log"))
+        val audioBytes = (audio.length() - header).coerceAtLeast(0L)
+        val cut = if (segmentEnd > 0L && bytesPerSecond > 0L) {
+            minOf(audioBytes, segmentEnd + 500L * bytesPerSecond / 1000L)
         } else {
-            CallTranscoder.pcmDurationMs(audio, sampleRate, channels)
+            audioBytes
         }
+        val durationMs = if (bytesPerSecond > 0L) cut * 1000L / bytesPerSecond else 0L
         if (durationMs < 800L) return false
         val journal = File(dir, "frames_" + meetingId + ".adts")
         val transcoded = CallTranscoder.pcmToAdtsJournal(
             audio, journal, sampleRate, channels,
-            maxBytes = if (audible > 0L) audible else Long.MAX_VALUE
+            maxBytes = cut
         )
         if (!transcoded.ok) {
             journal.delete()
