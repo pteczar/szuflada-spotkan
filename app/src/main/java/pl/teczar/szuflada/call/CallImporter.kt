@@ -150,17 +150,21 @@ internal object CallImporter {
         // nagranie, więc drugi telefon w tej przerwie wchodzi do tego samego pliku. Granice
         // zapisuje w logu (VOIP SEG_OPEN/SEG_CLOSE z licznikiem bajtów) i tu je rozcinamy.
         if (source == voipPcm) {
-            val segments = readVoipSegments(File(dir, "daemon.log"))
-                .filter { it.endByte - it.startByte >= MIN_SEGMENT_BYTES }
-            if (segments.size >= 2) {
-                return importSegments(context, dir, source, segments, sidecar, captureSource, isVoip = true)
+            val raw = readVoipSegments(File(dir, "daemon.log"))
+            val segments = raw.filter { it.endByte - it.startByte >= MIN_SEGMENT_BYTES }
+            // O cięciu decydują surowe znaczniki: filtr długości nie może zamienić dwóch
+            // rozmów w jeden wpis (13.12, przegląd). Krótkie odcinki i tak odrzuci import.
+            if (raw.size >= 2) {
+                val usable = if (segments.isEmpty()) raw else segments
+                return importSegments(context, dir, source, usable, sidecar, captureSource, isVoip = true)
             }
         } else {
             // To samo dla zwykłych rozmów: demon znaczy granice, gdy włącza się tryb MODE_IN_CALL.
-            val segments = readCallSegments(File(dir, "daemon.log"))
-                .filter { it.endByte - it.startByte >= MIN_SEGMENT_BYTES }
-            if (segments.size >= 2) {
-                return importSegments(context, dir, source, segments, sidecar, captureSource, isVoip = false)
+            val raw = readCallSegments(File(dir, "daemon.log"))
+            val segments = raw.filter { it.endByte - it.startByte >= MIN_SEGMENT_BYTES }
+            if (raw.size >= 2) {
+                val usable = if (segments.isEmpty()) raw else segments
+                return importSegments(context, dir, source, usable, sidecar, captureSource, isVoip = false)
             }
         }
 
@@ -182,7 +186,8 @@ internal object CallImporter {
         val channels = sidecar?.optInt("channels", 0)?.takeIf { it > 0 } ?: 1
         // Ciszę mierzymy z samego nagrania, nie z cudzego wpisu: PCM z samymi zerami
         // znaczy, że demon nie dostał audio (np. brak atrybucji albo rozmowa nie trwała).
-        val peak = CallTranscoder.pcmPeak(source)
+        val header = if (source.name.endsWith(".wav", ignoreCase = true)) 44L else 0L
+        val peak = CallTranscoder.pcmPeak(source, header)
         val pcmDuration = CallTranscoder.pcmDurationMs(source, sampleRate, channels)
         if (pcmDuration < 500L) {
             // Za krótkie, żeby było rozmową. Świeżą sesję zostawiamy człowiekowi (może właśnie trwa),
@@ -464,14 +469,29 @@ internal object CallImporter {
         isVoip: Boolean
     ): SessionResult {
         var imported = 0
+        var failedParts = 0
         var lastId: String? = null
+        val db = ServiceLocator.db
         Log.i("Szuflada", "CALL split: rozmów w sesji " + dir.name + " = " + segments.size)
         segments.forEachIndexed { index, segment ->
             val meetingId = meetingIdFor(dir.name) + "-s" + (index + 1)
+            // Wpis już jest: sesję zostawiamy na dysku, gdy inna część się nie udała, więc
+            // ponowny import nie może tworzyć duplikatów.
+            if (db.meetingDao().byId(meetingId) != null) {
+                Log.i("Szuflada", "CALL split czesc " + (index + 1) + ": już wciągnięta")
+                imported++
+                lastId = meetingId
+                return@forEachIndexed
+            }
             val part = File(dir, "part_" + (index + 1) + ".pcm")
-            val copied = copyRange(pcm, part, segment.startByte, segment.endByte)
-            Log.i("Szuflada", "CALL split czesc " + (index + 1) + ": bajty " + segment.startByte + ".."
-                + segment.endByte + " kopiowanie=" + copied + " plik=" + part.length())
+            // Znaczniki w logu liczą bajty PCM; plik WAV ma 44 bajty nagłówka RIFF na początku,
+            // więc granice trzeba przesunąć, inaczej każde cięcie wypada o 22 próbki wcześniej.
+            val shift = if (pcm.name.endsWith(".wav", ignoreCase = true)) 44L else 0L
+            val from = segment.startByte + shift
+            val to = segment.endByte + shift
+            val copied = copyRange(pcm, part, from, to)
+            Log.i("Szuflada", "CALL split czesc " + (index + 1) + ": bajty " + from + ".."
+                + to + " kopiowanie=" + copied + " plik=" + part.length())
             if (copied) {
                 val ok = importOneCall(
                     context, dir, meetingId, part, segment.startAt, sidecar, captureSource, isVoip
@@ -480,11 +500,22 @@ internal object CallImporter {
                 if (ok) {
                     imported++
                     lastId = meetingId
+                } else {
+                    failedParts++
                 }
+            } else {
+                failedParts++
             }
             part.delete()
         }
         if (imported == 0) return SessionResult.Failed("nie udało się zapisać żadnej rozmowy z sesji")
+        if (failedParts > 0) {
+            // Nie kasujemy sesji: audio nieudanej części zostaje na dysku, a ponowny import
+            // pominie części, które już są (13.12, przegląd).
+            Log.w("Szuflada", "CALL split: " + failedParts + " z " + segments.size
+                + " części nie zapisano — sesja zostaje na dysku")
+            return SessionResult.Imported(lastId ?: meetingIdFor(dir.name))
+        }
         dir.deleteRecursively()
         return SessionResult.Imported(lastId ?: meetingIdFor(dir.name))
     }
@@ -502,7 +533,10 @@ internal object CallImporter {
     ): Boolean = runCatching {
         val sampleRate = sidecar?.optInt("sampleRate", 0)?.takeIf { it > 0 } ?: 48_000
         val channels = sidecar?.optInt("channels", 0)?.takeIf { it > 0 } ?: 1
-        val peak = CallTranscoder.pcmPeak(audio)
+        // WAV ma 44-bajtowy nagłówek RIFF. Bez jego pominięcia „szczyt" wychodzi 0x4952 („RI"),
+        // więc cisza nigdy nie była ciszą i stan „Nie nagrano" był nieosiągalny (13.12, przegląd).
+        val header = if (audio.name.endsWith(".wav", ignoreCase = true)) 44L else 0L
+        val peak = CallTranscoder.pcmPeak(audio, header)
         val durationMs = CallTranscoder.pcmDurationMs(audio, sampleRate, channels)
         if (durationMs < 800L) return false
         val journal = File(dir, "frames_" + meetingId + ".adts")

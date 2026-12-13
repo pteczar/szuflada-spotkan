@@ -122,8 +122,9 @@ public final class CallDaemon {
                     + " bufFrames=" + record.getBufferSizeInFrames()
                     + (record.getActiveRecordingConfiguration() != null
                         ? " silenced=" + record.getActiveRecordingConfiguration().isClientSilenced() : ""));
-            String[] probe = otherCallRecorder();
-            System.out.println("VOIP other=" + (probe == null ? "none" : probe[0] + "/" + probe[1]));
+            OtherRecorder probe = otherCallRecorder();
+            System.out.println("VOIP other=" + (probe.holder == null
+                    ? (probe.dumpFailed ? "dump-failed" : "none") : probe.holder.toString()));
             System.out.println("VOIP micConcurrent=" + probeConcurrentMic(bufSize));
             long nextTick = System.currentTimeMillis() + 5000;
             int reads = 0;
@@ -169,29 +170,29 @@ public final class CallDaemon {
                         startedAt = firstAudioAt;
                         System.out.println("AUDIO_START bufPeak=" + bufPeak + " at=" + now());
                     }
+                    // Granica rozmowy liczona PRZED zapisem tej porcji: znacznik musi wskazywać
+                    // pierwszy bajt rozmowy. Wcześniej tryb czytano po zapisie i pół sekundy
+                    // dźwięku wypadało z każdego cięcia (13.12, przegląd).
+                    int modeNow = audioMode(audioManager);
+                    boolean inCallNow = modeNow == 2;
+                    if (inCallNow && !callActive) {
+                        callActive = true;
+                        System.out.println("CALL SEG_OPEN bytes=" + bytes + " at=" + System.currentTimeMillis());
+                    } else if (!inCallNow && callActive) {
+                        callActive = false;
+                        System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + System.currentTimeMillis());
+                    }
                     if (out != null) {
                         out.write(buf, 0, read);
                         bytes += read;
                     }
                 }
-                // Granice rozmów telefonicznych. Tryb MODE_IN_CALL włącza się przy odebraniu
-                // i wyłącza po rozłączeniu; bez tego dwie rozmowy GSM pod rząd trafiały do
-                // jednego pliku i import nie miał ich czym rozdzielić (13.12, zgłoszenie właściciela).
-                int modeNow = audioMode(audioManager);
-                boolean inCallNow = modeNow == 2;
-                if (inCallNow && !callActive) {
-                    callActive = true;
-                    System.out.println("CALL SEG_OPEN bytes=" + bytes + " at=" + System.currentTimeMillis());
-                } else if (!inCallNow && callActive) {
-                    callActive = false;
-                    System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + System.currentTimeMillis());
-                }
                 if (System.currentTimeMillis() >= nextTick) {
                     if (out != null) out.flush();
                     System.out.println("TICK bytes=" + bytes + " ms=" + (bytes / (SAMPLE_RATE * 2L) * 1000L)
                             + " peak=" + peak + " window=" + windowPeak + " at=" + now());
-                    String[] others = otherCallRecorder();
-                    if (others != null) System.out.println("VOIP other=" + others[0] + "/" + others[1]);
+                    OtherRecorder others = otherCallRecorder();
+                    if (others.holder != null) System.out.println("VOIP other=" + others.holder);
                     long nowMs = System.currentTimeMillis();
                     if (windowPeak >= CallSilenceRule.PEAK_THRESHOLD) {
                         sawAudio = true;
@@ -200,7 +201,9 @@ public final class CallDaemon {
                         silentSince = nowMs;
                     }
                     windowPeak = 0;
-                    boolean voipOver = voip.sawCall && voip.goneForMs() > 15_000L;
+                    // Rozmowa telefoniczna w tym samym nagraniu ma pierwszeństwo: zniknięcie
+                    // WhatsAppa nie może uciąć GSM-u, który właśnie się zaczął (13.12, przegląd).
+                    boolean voipOver = voip.sawCall && voip.goneForMs() > 15_000L && !callActive;
                     if (voipOver) {
                         // Cisza nie zadziała przy mikrofonie: szum pokoju nie milknie. Końcem
                         // rozmowy VoIP jest moment, w którym druga aplikacja puszcza mikrofon.
@@ -575,13 +578,24 @@ public final class CallDaemon {
         public void run() {
             byte[] buf = new byte[bufSize];
             while (running) {
-                String[] other = otherCallRecorder();
-                if (other == null && audioManager != null && inCommunicationMode()) {
+                OtherRecorder probe = otherCallRecorder();
+                if (probe.dumpFailed) {
+                    // Odczyt się nie udał — nie wiemy, czy rozmowa trwa. Zamykanie nagrania
+                    // w tej chwili dzieliło jedną rozmowę na dwa wpisy (13.12, przegląd).
+                    try {
+                        Thread.sleep(1000);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                    continue;
+                }
+                String label = probe.holder == null ? null : probe.holder.toString();
+                if (label == null && audioManager != null && inCommunicationMode()) {
                     // Tryb rozmowy internetowej trwa także wtedy, gdy `dumpsys audio` nie pokazuje
                     // klienta nagrywania — bez tego początek rozmowy wypadał z nagrania.
-                    other = new String[]{"tryb-rozmowy", "MODE_IN_COMMUNICATION"};
+                    label = "tryb-rozmowy/MODE_IN_COMMUNICATION";
                 }
-                if (other == null) {
+                if (label == null) {
                     if (out != null) {
                         close();
                         System.out.println("VOIP end bytes=" + bytes + " peak=" + peak + " at=" + now());
@@ -594,7 +608,7 @@ public final class CallDaemon {
                     }
                     continue;
                 }
-                if (!sawCall) System.out.println("VOIP start other=" + other[0] + "/" + other[1] + " at=" + now());
+                if (!sawCall) System.out.println("VOIP start other=" + label + " at=" + now());
                 sawCall = true;
                 goneAt = 0L;
                 if (out == null) {
@@ -672,36 +686,35 @@ public final class CallDaemon {
         }
     }
 
-    static String[] otherCallRecorder() {
+    /** Wynik odczytu `dumpsys audio`: kto trzyma mikrofon i czy sam odczyt się udał. */
+    static final class OtherRecorder {
+        final VoipPresence.Holder holder;
+        /** Odczyt nie doszedł do skutku — to nie to samo, co „nikt nie nagrywa". */
+        final boolean dumpFailed;
+
+        OtherRecorder(VoipPresence.Holder holder, boolean dumpFailed) {
+            this.holder = holder;
+            this.dumpFailed = dumpFailed;
+        }
+    }
+
+    static OtherRecorder otherCallRecorder() {
         Process p = null;
         try {
             p = Runtime.getRuntime().exec(new String[]{"sh", "-c", "dumpsys audio 2>/dev/null"});
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+            StringBuilder dump = new StringBuilder();
             String line;
-            boolean active = false;
-            String[] found = null;
-            while ((line = r.readLine()) != null) {
-                String t = line.trim();
-                if (t.startsWith("riid ")) {
-                    active = t.contains("active? true");
-                    continue;
-                }
-                if (!active || !t.contains("source client=")) continue;
-                int a = t.indexOf("source client=") + "source client=".length();
-                int b = t.indexOf(',', a);
-                String src = b > a ? t.substring(a, b) : "?";
-                int c = t.indexOf("pack:");
-                if (c < 0) continue;
-                int d = t.indexOf(' ', c);
-                String pkg = d > c ? t.substring(c + 5, d) : t.substring(c + 5);
-                if (!"com.android.shell".equals(pkg)) {
-                    found = new String[]{pkg, src};
-                }
-            }
+            while ((line = r.readLine()) != null) dump.append(line).append('\n');
             p.waitFor();
-            return found;
+            if (dump.length() == 0) return new OtherRecorder(null, true);
+            // Ten sam parser co w teście: odrzuca źródła inne niż rozmowa (asystent, notatka
+            // głosowa), czego wcześniejsza kopia w demonie nie robiła i przez to powstawały
+            // fałszywe wpisy „rozmowa z komunikatora" (13.12, 01:00).
+            VoipPresence.Holder holder = VoipPresence.findOtherCall(dump.toString(), "com.android.shell");
+            return new OtherRecorder(holder, false);
         } catch (Throwable t) {
-            return null;
+            return new OtherRecorder(null, true);
         } finally {
             if (p != null) {
                 try {
