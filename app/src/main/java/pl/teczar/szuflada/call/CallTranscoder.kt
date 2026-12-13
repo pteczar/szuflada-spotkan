@@ -28,7 +28,7 @@ internal object CallTranscoder {
     )
 
     private const val TIMEOUT_US = 10_000L
-    private const val MAX_INPUT_SIZE = 16 * 1024
+    private const val MAX_INPUT_SIZE = 64 * 1024
 
     /**
      * @param pcm plik PCM s16le (bez nagłówka) albo WAV — nagłówek RIFF jest wykrywany i pomijany
@@ -89,43 +89,48 @@ internal object CallTranscoder {
                 if (headerBytes > 0L) input.skip(headerBytes)
 
                 while (!outputDone) {
-                    if (!inputDone) {
-                        val inIndex = codec.dequeueInputBuffer(TIMEOUT_US)
-                        if (inIndex >= 0) {
-                            val buffer = codec.getInputBuffer(inIndex) ?: continue
-                            buffer.clear()
-                            // Koniec nagrania to często kilkanaście sekund ciszy po rozłączeniu —
-                            // kodujemy tylko do ostatniego słyszalnego miejsca (13.12).
-                            val want = minOf(
-                                chunk.size.toLong(),
-                                buffer.remaining().toLong(),
-                                limit - fed
-                            ).toInt()
-                            val read = if (want <= 0) -1 else input.read(chunk, 0, want)
-                            if (read <= 0) {
-                                codec.queueInputBuffer(
-                                    inIndex,
-                                    0,
-                                    0,
-                                    ptsUs(fed, sampleRate, channels),
-                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM
-                                )
-                                inputDone = true
-                            } else {
-                                buffer.put(chunk, 0, read)
-                                codec.queueInputBuffer(
-                                    inIndex,
-                                    0,
-                                    read,
-                                    ptsUs(fed, sampleRate, channels),
-                                    0
-                                )
-                                fed += read
-                            }
+                    // Zapełniamy kolejkę wejścia bez czekania, dopiero potem odbieramy wyjście.
+                    // Poprzednia wersja podawała jedną porcję i czekała na bufor wyjścia, więc
+                    // 41 s nagrania kodowało się 20 s (13.12) — na tym telefonie koder jest
+                    // znacznie szybszy niż to, co widział import.
+                    var progressed = false
+                    while (!inputDone) {
+                        val inIndex = codec.dequeueInputBuffer(0L)
+                        if (inIndex < 0) break
+                        val buffer = codec.getInputBuffer(inIndex) ?: break
+                        buffer.clear()
+                        // Końcówka nagrania to cisza po rozłączeniu — kodujemy tylko do granicy
+                        // rozmowy wyliczonej przez importer (13.12).
+                        val want = minOf(
+                            chunk.size.toLong(),
+                            buffer.remaining().toLong(),
+                            limit - fed
+                        ).toInt()
+                        val read = if (want <= 0) -1 else input.read(chunk, 0, want)
+                        if (read <= 0) {
+                            codec.queueInputBuffer(
+                                inIndex,
+                                0,
+                                0,
+                                ptsUs(fed, sampleRate, channels),
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                            )
+                            inputDone = true
+                        } else {
+                            buffer.put(chunk, 0, read)
+                            codec.queueInputBuffer(
+                                inIndex,
+                                0,
+                                read,
+                                ptsUs(fed, sampleRate, channels),
+                                0
+                            )
+                            fed += read
                         }
+                        progressed = true
                     }
 
-                    val outIndex = codec.dequeueOutputBuffer(info, TIMEOUT_US)
+                    val outIndex = codec.dequeueOutputBuffer(info, if (progressed) 0L else TIMEOUT_US)
                     if (outIndex >= 0) {
                         val buffer = codec.getOutputBuffer(outIndex)
                         val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
