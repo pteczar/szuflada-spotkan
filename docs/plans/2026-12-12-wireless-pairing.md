@@ -150,7 +150,25 @@ Everything below was measured on the Motorola `ZY22FD4CSR`, release build, with 
 | Auto-stop when the call ends | `CallSilenceRule` (pure, unit-tested): the daemon flips `sawAudio` on the first 5 s window with `peak >= 300`, then ends the session after 25 s below the threshold — it writes `audio.stop`, finishes the WAV and exits. Without prior audio it never stops, so an all-day arming does not close itself. | `TICK … peak=0 window=0` every 5 s while idle, no `AUTO_STOP`, daemon alive past 30 s. The stop itself still needs a real call: `VOICE_CALL` delivers zeros unless a call is up. |
 | Junk sessions | A session directory with no audio older than an hour is deleted at import instead of being counted as a failure forever. | Eleven leftover directories were removed; the new rule drops a recreated one on the next start with no error line. |
 
-Still open: “refuse to arm in debuggable builds” and the degraded split of long recordings.
+Still open: the degraded split of long recordings.
+
+### VoIP (WhatsApp, Telegram) — built, waiting for one call
+
+`VOICE_CALL` is silent during a VoIP call, so the daemon listens for the other app instead:
+
+- `VoipPresence` parses `dumpsys audio` for an active recorder owned by another package, dropping
+  `HOTWORD`, `VOICE_RECOGNITION`, `UNPROCESSED` and our own `com.android.shell`. Seven unit tests
+  run on the format measured on this phone.
+- While such a recorder exists, `VoipCapture` writes `voip.pcm` from a second `AudioRecord(MIC)`;
+  the file opens with the call and closes when the app lets go.
+- Auto-stop is `AUTO_STOP reason=voip` 15 s after that recorder disappears — the silence rule
+  cannot work on microphone audio.
+- Import picks the longest of `voip.pcm` / `audio.pcm` / `audio.wav` and marks a `voip.pcm` import
+  as `MIC`, so the row carries “Jedna strona — z mikrofonu”.
+
+Measured: `VOIP micConcurrent=ok` — the second recorder opens next to `VOICE_CALL`. Unverified:
+whether Android gives us real audio while WhatsApp holds the microphone (a second capture may
+receive silence), and which source WhatsApp reports.
 
 ### Certificate pinning: measured impossible on this device
 
