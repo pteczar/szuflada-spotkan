@@ -434,8 +434,19 @@ private fun AppRoot(
     // bo statystyka pliku jest tania, a ikona nie może kłamać.
     var callArmed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        var cleared = false
         while (true) {
-            callArmed = pl.teczar.szuflada.call.CallArmer.isArmed(activity)
+            val armed = pl.teczar.szuflada.call.CallArmer.isArmed(activity)
+            if (!armed && !cleared) {
+                // Demon zakończył się sam (auto-stop po rozmowie) albo zginął — powiadomienie nie
+                // może dalej twierdzić, że nagrywanie trwa. Proces aplikacji mógł w tym czasie żyć,
+                // więc sprawdzenie tylko przy starcie nie wystarcza; „cleared” chroni przed
+                // wołaniem tego w kółko, gdy nikt nie nagrywa.
+                pl.teczar.szuflada.call.CallStatusNotifier.hide(activity)
+                cleared = true
+            }
+            if (armed) cleared = false
+            callArmed = armed
             kotlinx.coroutines.delay(3_000)
         }
     }
