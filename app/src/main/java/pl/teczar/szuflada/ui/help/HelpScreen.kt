@@ -73,7 +73,7 @@ private val SECTIONS = listOf(
             "od HH:MM” z przyciskiem „Zatrzymaj”. Jeśli telefon zna rozmówcę, wpis dostanie jego " +
             "nazwę albo numer — inaczej zostaje „Rozmowa · HH:MM”. Rozmowy przez internet " +
             "(WhatsApp, Telegram) nagrywają się tylko z mikrofonu, czyli słychać Ciebie — wiersz " +
-            "dostanie wtedy oznaczenie „Jedna strona”. WhatsApp nie zapisuje rozmów w rejestrze " +
+            "dostanie wtedy oznaczenie „Nagranie z komunikatora”. WhatsApp nie zapisuje rozmów w rejestrze " +
             "telefonu, więc taki wpis nie dostanie nazwy sam — zobaczysz chip „Nadaj nazwę”. " +
             "Dotknij wpisu i wybierz „Zmień temat”, żeby go podpisać."
     ),
@@ -94,7 +94,7 @@ private val SECTIONS = listOf(
     HelpSection(
         "Oznaczenia na liście",
         "Fala przy wierszu to spotkanie, słuchawka to rozmowa. „Na Dysku” — plik jest w chmurze. " +
-            "„Nie nagrano” — plik jest pusty (rozmowa nie trwała). „Jedna strona — z mikrofonu” — " +
+            "„Nie nagrano” — plik jest pusty (rozmowa nie trwała). „Nagranie z komunikatora” — " +
             "słychać tylko Ciebie. „Nagranie przerwane” — nagranie urwało się, ale zapisana część " +
             "jest odtwarzalna. „Wznów od HH:MM” — miejsce, w którym przerwałeś odsłuch."
     )

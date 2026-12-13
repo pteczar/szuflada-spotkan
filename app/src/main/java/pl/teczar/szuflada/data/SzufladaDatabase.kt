@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingImportEntity::class,
         TombstoneEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class SzufladaDatabase : RoomDatabase() {
@@ -58,6 +58,13 @@ abstract class SzufladaDatabase : RoomDatabase() {
             }
         }
 
+        /** v5: `meeting.voip` — nagranie z komunikatora; brak wartości = nie. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE meeting ADD COLUMN voip INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** v4: `meeting.kind` — MEETING albo CALL; brak wartości czytamy jako MEETING. */
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -76,7 +83,7 @@ abstract class SzufladaDatabase : RoomDatabase() {
         fun build(context: Context): SzufladaDatabase =
             Room.databaseBuilder(context, SzufladaDatabase::class.java, NAME)
                 .fallbackToDestructiveMigrationOnDowngrade()
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

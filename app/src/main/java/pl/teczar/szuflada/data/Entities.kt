@@ -60,7 +60,13 @@ data class MeetingEntity(
      * VOICE_CALL (4) to obie strony; MIC (1) czy CAMCORDER (5) znaczą, że słychać głównie
      * osobę nagrywającą — nie zgadujemy tego, tylko czytamy z `daemon.log`.
      */
-    val captureSource: Int? = null
+    val captureSource: Int? = null,
+    /**
+     * Nagranie z komunikatora (WhatsApp i podobne). Dźwięk idzie z mikrofonu, ale to nie jest
+     * rozmowa telefoniczna: nie ma nazwy z rejestru, a biblioteka mówi o tym osobnym chipem
+     * („Nagranie z komunikatora”) zamiast „Jedna strona — z mikrofonu”.
+     */
+    val voip: Boolean = false
 )
 
 enum class FileRole { AUDIO, TXT, PDF, SUMMARY }

@@ -820,7 +820,8 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
                             // żeby nagrania sprzed tej wersji nie stały się rozmowami.
                             kind = pair.audio.appProperties["kind"]
                                 ?.takeIf { it == pl.teczar.szuflada.data.MeetingKind.CALL.name }
-                                ?: pl.teczar.szuflada.data.MeetingKind.MEETING.name
+                                ?: pl.teczar.szuflada.data.MeetingKind.MEETING.name,
+                            voip = pair.audio.appProperties["voip"] == "1"
                         )
                     )
                     linkImported(id, pair.audio, FileRole.AUDIO, day.id, now)

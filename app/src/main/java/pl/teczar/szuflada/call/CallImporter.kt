@@ -299,7 +299,8 @@ internal object CallImporter {
                             dayFolderId = null,
                             summaryFileId = null,
                             kind = MeetingKind.CALL.name,
-                            captureSource = captureSource
+                            captureSource = captureSource,
+                            voip = isVoip
                         )
                     )
                 } else {
@@ -311,6 +312,7 @@ internal object CallImporter {
                             kind = MeetingKind.CALL.name,
                             interrupted = existing.interrupted || silent,
                             captureSource = captureSource ?: existing.captureSource,
+                            voip = existing.voip || isVoip,
                             updatedAt = now
                         )
                     )

@@ -575,9 +575,10 @@ class UploadQueue(
         mimeType: String,
         parentId: String
     ): Outcome? {
-        val kind = operation.meetingId
+        val meetingRow = operation.meetingId
             ?.let { runCatching { db.meetingDao().byId(it) }.getOrNull() }
-            ?.kind
+        val kind = meetingRow?.kind
+        val voip = meetingRow?.voip == true
             ?: MeetingKind.MEETING.name
         val metadata = JSONObject()
             .put("id", fileId)
@@ -594,6 +595,9 @@ class UploadQueue(
                     .put("rev", "1")
                     // Rodzaj wpisu jedzie razem z plikiem; brak = spotkanie (stare nagrania).
                     .put("kind", kind)
+                    // Nagranie z komunikatora jedzie tym samym kanałem, żeby tablet pokazał
+                    // ten sam chip co telefon.
+                    .put("voip", if (voip) "1" else "0")
             )
         val total = localFile.length()
         var session = payload.strOrNull("sessionUri")
