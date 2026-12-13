@@ -105,6 +105,16 @@
             android:name=".call.CallStopReceiver"
             android:exported="false" />
 
+        <!-- Demon kończy nagranie sam; powiadomienie musi zniknąć nawet gdy aplikacja nie działa.
+             Odbiornik jest exported, bo nadawcą jest proces powłoki (inny UID). Nie zmienia danych. -->
+        <receiver
+            android:name=".call.CallEndedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="pl.teczar.szuflada.CALL_ENDED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Po restarcie telefon wyłącza debugowanie bezprzewodowe: sprzątamy znacznik i przypominamy. -->
         <receiver
             android:name=".call.BootReceiver"

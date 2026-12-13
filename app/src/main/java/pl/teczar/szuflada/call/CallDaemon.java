@@ -214,6 +214,16 @@ public final class CallDaemon {
         writeSidecar(base + ".json", startedAt, endedAt, bytes, peak, written, voip.bytes, voip.peak);
         System.out.println("DONE bytes=" + bytes + " wav=" + written + " voipBytes=" + voip.bytes
                 + " voipPeak=" + voip.peak + " wall_ms=" + (endedAt - startedAt));
+        // Powiadomienie żyje w SystemUI i przeżyje ten proces. Broadcast budzi aplikację, która je gasi
+        // — inaczej po auto-stopie pasek dalej twierdzi, że trwa nagrywanie.
+        try {
+            Runtime.getRuntime().exec(new String[]{"sh", "-c",
+                    "am broadcast -n pl.teczar.szuflada/.call.CallEndedReceiver "
+                            + "-a pl.teczar.szuflada.CALL_ENDED --user 0 >/dev/null 2>&1"}).waitFor();
+            System.out.println("CALL_ENDED_BROADCAST sent at=" + now());
+        } catch (Throwable t) {
+            System.out.println("CALL_ENDED_BROADCAST failed " + t);
+        }
     }
 
     /** Build a recorder with a shell-attributed context; without it Android 12 delivers silence. */
