@@ -29,6 +29,10 @@ class CallEndedReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
+                // Demon po wysłaniu broadcastu jeszcze domyka WAV i audio.json — import w tej
+                // samej sekundzie trafiał na niegotowy plik i zgłaszał „M4A pusty lub uszkodzony"
+                // (13.12, test właściciela: plik był w porządku, ostrzeżenie fałszywe).
+                Thread.sleep(4000)
                 kotlinx.coroutines.runBlocking {
                     CallImporter.importPendingNow(context.applicationContext)
                 }

@@ -537,10 +537,21 @@ internal object CallImporter {
         // więc cisza nigdy nie była ciszą i stan „Nie nagrano" był nieosiągalny (13.12, przegląd).
         val header = if (audio.name.endsWith(".wav", ignoreCase = true)) 44L else 0L
         val peak = CallTranscoder.pcmPeak(audio, header)
-        val durationMs = CallTranscoder.pcmDurationMs(audio, sampleRate, channels)
+        // Cisza po rozłączeniu nie jest częścią rozmowy: demon zostawiał jej kilkanaście sekund
+        // i wpis pokazywał 01:14 dla rozmowy 59 s (13.12, test właściciela).
+        val audible = CallTranscoder.audibleLength(audio, sampleRate, channels)
+        val bytesPerSecond = sampleRate.toLong() * channels * 2L
+        val durationMs = if (audible > 0L && bytesPerSecond > 0L) {
+            audible * 1000L / bytesPerSecond
+        } else {
+            CallTranscoder.pcmDurationMs(audio, sampleRate, channels)
+        }
         if (durationMs < 800L) return false
         val journal = File(dir, "frames_" + meetingId + ".adts")
-        val transcoded = CallTranscoder.pcmToAdtsJournal(audio, journal, sampleRate, channels)
+        val transcoded = CallTranscoder.pcmToAdtsJournal(
+            audio, journal, sampleRate, channels,
+            maxBytes = if (audible > 0L) audible else Long.MAX_VALUE
+        )
         if (!transcoded.ok) {
             journal.delete()
             return false
