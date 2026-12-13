@@ -113,6 +113,8 @@ public final class CallDaemon {
         byte[] buf = new byte[bufSize];
         String pcmPath = base + ".pcm";
         OutputStream out = null;
+        // Widoczna także po wyjściu z `try`, żeby domknąć ostatnią granicę rozmowy.
+        boolean callActive = false;
         try {
             record.startRecording();
             System.out.println("READY " + pcmPath + " state=" + record.getState()
@@ -172,6 +174,18 @@ public final class CallDaemon {
                         bytes += read;
                     }
                 }
+                // Granice rozmów telefonicznych. Tryb MODE_IN_CALL włącza się przy odebraniu
+                // i wyłącza po rozłączeniu; bez tego dwie rozmowy GSM pod rząd trafiały do
+                // jednego pliku i import nie miał ich czym rozdzielić (13.12, zgłoszenie właściciela).
+                int modeNow = audioMode(audioManager);
+                boolean inCallNow = modeNow == 2;
+                if (inCallNow && !callActive) {
+                    callActive = true;
+                    System.out.println("CALL SEG_OPEN bytes=" + bytes + " at=" + System.currentTimeMillis());
+                } else if (!inCallNow && callActive) {
+                    callActive = false;
+                    System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + System.currentTimeMillis());
+                }
                 if (System.currentTimeMillis() >= nextTick) {
                     if (out != null) out.flush();
                     System.out.println("TICK bytes=" + bytes + " ms=" + (bytes / (SAMPLE_RATE * 2L) * 1000L)
@@ -217,6 +231,9 @@ public final class CallDaemon {
         }
 
         voip.stopAndClose();
+        if (callActive) {
+            System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + System.currentTimeMillis());
+        }
         long endedAt = System.currentTimeMillis();
         int written = new File(pcmPath).isFile() ? wrapWav(pcmPath, base + ".wav") : 0;
         // Rozmowa WhatsApp nie uruchamia ścieżki telefonicznej, więc `startedAt` zostawał czasem
@@ -514,13 +531,7 @@ public final class CallDaemon {
          * zmienia się w momencie rozpoczęcia rozmowy i jest tani do odczytu.
          */
         private boolean inCommunicationMode() {
-            try {
-                java.lang.reflect.Method m = audioManager.getClass().getMethod("getMode");
-                Object v = m.invoke(audioManager);
-                return v instanceof Integer && (Integer) v == 3; // MODE_IN_COMMUNICATION
-            } catch (Throwable t) {
-                return false;
-            }
+            return audioMode(audioManager) == 3; // MODE_IN_COMMUNICATION
         }
 
         long goneForMs() {
@@ -649,6 +660,18 @@ public final class CallDaemon {
      * a proces demona ma uprawnienia powłoki, więc może to czytać bez pytania użytkownika.
      * Dla rozmów VoIP to jedyny sygnał „rozmowa trwa”: `VOICE_CALL` przy WhatsAppie milczy.
      */
+    /** Tryb audio systemu: 2 = MODE_IN_CALL (rozmowa telefoniczna), 3 = MODE_IN_COMMUNICATION (VoIP). */
+    static int audioMode(Object audioManager) {
+        if (audioManager == null) return -99;
+        try {
+            java.lang.reflect.Method m = audioManager.getClass().getMethod("getMode");
+            Object v = m.invoke(audioManager);
+            return v instanceof Integer ? (Integer) v : -99;
+        } catch (Throwable t) {
+            return -99;
+        }
+    }
+
     static String[] otherCallRecorder() {
         Process p = null;
         try {

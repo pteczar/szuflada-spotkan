@@ -103,6 +103,29 @@ class CaptureSourceTest {
     }
 
     @Test
+    fun `phone calls are cut at the call state boundaries`() {
+        val dir = tmp.newFolder("20261213_130000")
+        val log = File(dir, "daemon.log")
+        log.writeText(
+            """
+            SOURCE 4 rate=48000 ch=1
+            CALL SEG_OPEN bytes=0 at=1797158400000
+            CALL SEG_CLOSE bytes=2400000 at=1797158425000
+            CALL SEG_OPEN bytes=3840000 at=1797158437000
+            CALL SEG_CLOSE bytes=7200000 at=1797158472000
+            AUTO_STOP reason=silence
+            """.trimIndent()
+        )
+        val segments = CallImporter.readCallSegments(log)
+        assertEquals(2, segments.size)
+        assertEquals(0L, segments[0].startByte)
+        assertEquals(2400000L, segments[0].endByte)
+        assertEquals(3840000L, segments[1].startByte)
+        assertEquals(7200000L, segments[1].endByte)
+        assertTrue(CallImporter.readVoipSegments(log).isEmpty())
+    }
+
+    @Test
     fun `session without markers stays a single call`() {
         val dir = tmp.newFolder("20261213_101034")
         val log = File(dir, "daemon.log")

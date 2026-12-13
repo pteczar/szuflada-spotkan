@@ -153,7 +153,14 @@ internal object CallImporter {
             val segments = readVoipSegments(File(dir, "daemon.log"))
                 .filter { it.endByte - it.startByte >= MIN_SEGMENT_BYTES }
             if (segments.size >= 2) {
-                return importVoipSegments(context, dir, source, segments, sidecar)
+                return importSegments(context, dir, source, segments, sidecar, captureSource, isVoip = true)
+            }
+        } else {
+            // To samo dla zwykłych rozmów: demon znaczy granice, gdy włącza się tryb MODE_IN_CALL.
+            val segments = readCallSegments(File(dir, "daemon.log"))
+                .filter { it.endByte - it.startByte >= MIN_SEGMENT_BYTES }
+            if (segments.size >= 2) {
+                return importSegments(context, dir, source, segments, sidecar, captureSource, isVoip = false)
             }
         }
 
@@ -387,10 +394,15 @@ internal object CallImporter {
      * Granice rozmów zapisane przez demona w `daemon.log`. Pusty wynik znaczy „starszy demon,
      * bez znaczników” — wtedy cała sesja zostaje jedną rozmową, jak dotąd.
      */
-    internal fun readVoipSegments(log: File): List<VoipSegment> = runCatching {
+    internal fun readVoipSegments(log: File): List<VoipSegment> = readSegments(log, "VOIP")
+
+    /** Granice rozmów telefonicznych — tryb MODE_IN_CALL, zapisywany jako `CALL SEG_*`. */
+    internal fun readCallSegments(log: File): List<VoipSegment> = readSegments(log, "CALL")
+
+    internal fun readSegments(log: File, prefix: String): List<VoipSegment> = runCatching {
         if (!log.isFile) return emptyList()
-        val open = Regex("""VOIP SEG_OPEN bytes=(\d+) at=(\d+)""")
-        val close = Regex("""VOIP SEG_CLOSE bytes=(\d+) at=(\d+)""")
+        val open = Regex("""$prefix SEG_OPEN bytes=(\d+) at=(\d+)""")
+        val close = Regex("""$prefix SEG_CLOSE bytes=(\d+) at=(\d+)""")
         val found = mutableListOf<VoipSegment>()
         var pendingStart = -1L
         var pendingAt = 0L
@@ -440,12 +452,14 @@ internal object CallImporter {
         }.getOrDefault(false)
 
     /** Każda rozmowa z osobna: własny wpis, własny czas i własna długość. */
-    private suspend fun importVoipSegments(
+    private suspend fun importSegments(
         context: Context,
         dir: File,
         pcm: File,
         segments: List<VoipSegment>,
-        sidecar: JSONObject?
+        sidecar: JSONObject?,
+        captureSource: Int?,
+        isVoip: Boolean
     ): SessionResult {
         var imported = 0
         var lastId: String? = null
@@ -458,8 +472,7 @@ internal object CallImporter {
                 + segment.endByte + " kopiowanie=" + copied + " plik=" + part.length())
             if (copied) {
                 val ok = importOneCall(
-                    context, dir, meetingId, part, segment.startAt, sidecar,
-                    android.media.MediaRecorder.AudioSource.MIC
+                    context, dir, meetingId, part, segment.startAt, sidecar, captureSource, isVoip
                 )
                 Log.i("Szuflada", "CALL split czesc " + (index + 1) + ": zapis=" + ok)
                 if (ok) {
@@ -482,7 +495,8 @@ internal object CallImporter {
         audio: File,
         startedAtUtcMs: Long,
         sidecar: JSONObject?,
-        captureSource: Int?
+        captureSource: Int?,
+        isVoip: Boolean
     ): Boolean = runCatching {
         val sampleRate = sidecar?.optInt("sampleRate", 0)?.takeIf { it > 0 } ?: 48_000
         val channels = sidecar?.optInt("channels", 0)?.takeIf { it > 0 } ?: 1
@@ -516,7 +530,7 @@ internal object CallImporter {
         if (!muxed.ok) return false
         persist(
             context, meetingId, meta, muxed.path, muxed.sizeBytes, muxed.durationMs, peak <= 0,
-            captureSource, isVoip = true
+            captureSource, isVoip = isVoip
         )
     }.getOrDefault(false)
 
