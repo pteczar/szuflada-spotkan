@@ -124,6 +124,10 @@ class MainActivity : ComponentActivity() {
         }
         ServiceLocator.init(this)
         requestNotificationsIfNeeded()
+        // Wejście do aplikacji ma pokazać rozmowę, która właśnie się skończyła. Wcześniej import
+        // uruchamiał się tylko przy starcie procesu, więc powrót do działającej apki dawał pustą
+        // listę mimo nagrania na dysku (13.12).
+        pl.teczar.szuflada.call.CallImporter.importPending(this)
         if (!ServiceLocator.drive.handleOAuthRedirect(intent?.data)) {
             handleIntent(intent)
         }
@@ -226,6 +230,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Powrót do aplikacji po rozmowie: wciągnij sesje, które demon zdążył zamknąć.
+        pl.teczar.szuflada.call.CallImporter.importPending(this)
     }
 
     override fun onNewIntent(intent: Intent) {

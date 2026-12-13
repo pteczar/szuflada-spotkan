@@ -23,6 +23,21 @@ class CallEndedReceiver : BroadcastReceiver() {
         Log.i("Szuflada", "CALL ended: gaszę powiadomienie i znacznik")
         runCatching { CallStatusNotifier.hide(context) }
         runCatching { CallArmer.forgetArmed(context) }
+        // Nagranie leży już na dysku, ale do biblioteki trafia tylko wtedy, gdy ktoś je wciągnie.
+        // Wcześniej robił to wyłącznie start procesu, więc po rozmowie trzeba było zabić aplikację
+        // albo czekać do następnego uruchomienia — użytkownik widział pustą listę (13.12).
+        val pending = goAsync()
+        Thread {
+            try {
+                kotlinx.coroutines.runBlocking {
+                    CallImporter.importPendingNow(context.applicationContext)
+                }
+            } catch (t: Throwable) {
+                Log.w("Szuflada", "CALL import po rozmowie nie powiódł się: " + t.message)
+            } finally {
+                pending.finish()
+            }
+        }.start()
     }
 
     companion object {
