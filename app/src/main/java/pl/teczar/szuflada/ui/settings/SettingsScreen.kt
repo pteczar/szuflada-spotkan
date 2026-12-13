@@ -103,6 +103,12 @@ fun SettingsScreen(
                         "aplikacja nie uzbroi nagrywania bez komputera. Parowanie kodem dodaje nasz " +
                         "klucz do zaufanych i rozwiązuje to na stałe."
                 )
+                MetaText(
+                    if (pl.teczar.szuflada.call.pairing.PairingState.pairedAt(context) != null)
+                        "Stan: sparowano — telefon zna klucz aplikacji."
+                    else
+                        "Stan: nie sparowano — uzbrojenie po reinstalacji wymaga komputera."
+                )
                 SecondaryAction("Parowanie z telefonem", onOpenPairing)
             }
 

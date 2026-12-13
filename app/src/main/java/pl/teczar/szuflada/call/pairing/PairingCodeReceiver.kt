@@ -49,6 +49,7 @@ class PairingCodeReceiver : BroadcastReceiver() {
                 PairingNotifier.progress(appContext, "Łączę się z telefonem, port ${found.port}…")
                 val key = LocalAdb(appContext, keyDir = CallKeys.keyDir(appContext)).applicationKey()
                 val outcome = PairingClient.pair(host, found.port, code, key)
+                if (outcome.ok) PairingState.markPaired(appContext)
                 PairingNotifier.result(appContext, outcome.ok, outcome.message)
             } catch (e: Exception) {
                 Log.w(TAG, "PAIR_NOTIF ${e.javaClass.simpleName}: ${e.message}")

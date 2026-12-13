@@ -42,6 +42,7 @@ import pl.teczar.szuflada.call.LocalAdb
 import pl.teczar.szuflada.call.pairing.PairingClient
 import pl.teczar.szuflada.call.pairing.PairingDiscovery
 import pl.teczar.szuflada.call.pairing.PairingNotifier
+import pl.teczar.szuflada.call.pairing.PairingState
 import pl.teczar.szuflada.call.pairing.localPairingAddress
 import pl.teczar.szuflada.ui.components.MetaText
 import pl.teczar.szuflada.ui.components.PrimaryAction
@@ -65,6 +66,8 @@ fun PairingScreen(onBack: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var pairedAt by remember { mutableStateOf(PairingState.pairedAt(context)) }
     var status by remember { mutableStateOf<String?>(null) }
     val address = remember { localPairingAddress() }
 
@@ -85,7 +88,21 @@ fun PairingScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { searchForWindow() }
+    fun checkPairing() {
+        if (checking) return
+        checking = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { PairingState.verify(context) }
+            pairedAt = PairingState.pairedAt(context)
+            status = result.message
+            checking = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        searchForWindow()
+        checkPairing()
+    }
 
     Scaffold(
         topBar = {
@@ -109,6 +126,28 @@ fun PairingScreen(onBack: () -> Unit) {
                 .widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Text(
+                        if (pairedAt != null) "Telefon zna klucz aplikacji" else "Telefon nie zna jeszcze klucza aplikacji",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        pairedAt?.let { "Sparowano ${pairingDate(it)}. Nagrywanie zadziała bez komputera." }
+                            ?: "Bez parowania uzbrojenie po reinstalacji wymaga podrzucenia klucza z komputera.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            SecondaryAction(
+                if (checking) "Sprawdzam…" else "Sprawdź połączenie",
+                { checkPairing() }
+            )
+
             Text("Po co to jest", style = MaterialTheme.typography.titleMedium)
             MetaText(
                 "Telefon nie pyta o zgodę na nowy klucz debugowania, więc aplikacja nie może " +
@@ -218,6 +257,10 @@ fun PairingScreen(onBack: () -> Unit) {
                                 }
                             }
                             status = outcome.message
+                            if (outcome.ok) {
+                                PairingState.markPaired(context)
+                                pairedAt = PairingState.pairedAt(context)
+                            }
                             busy = false
                         }
                     }
@@ -255,3 +298,8 @@ internal fun parseTarget(raw: String, fallbackHost: String?): Pair<String, Int>?
     if (host.isBlank() || port !in 1..65535) return null
     return host to port
 }
+
+/** Data sparowania w formie „13 grudnia, 12:40". */
+private fun pairingDate(millis: Long): String =
+    java.text.SimpleDateFormat("d MMMM, HH:mm", java.util.Locale("pl", "PL"))
+        .format(java.util.Date(millis))
