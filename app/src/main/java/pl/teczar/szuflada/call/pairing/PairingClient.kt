@@ -1,6 +1,7 @@
 package pl.teczar.szuflada.call.pairing
 
 import android.net.ssl.SSLSockets
+import android.os.Build
 import android.util.Log
 import io.github.dinbtechit.spake2.Spake2Context
 import io.github.dinbtechit.spake2.Spake2Role
@@ -57,6 +58,15 @@ internal object PairingClient {
             return Outcome(false, "Kod musi mieć dokładnie 6 cyfr.")
         }
         val hostClean = host.trim().ifBlank { "127.0.0.1" }
+        // SSLSockets.exportKeyingMaterial istnieje dopiero od API 31 (klasa sama jest od 29).
+        // Bez tej bramki na Androidzie 11 leci NoSuchMethodError, którego `catch (Exception)`
+        // nie łapie — proces ginie, a użytkownik nie dowiaduje się dlaczego.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return Outcome(
+                false,
+                "Parowanie wymaga Androida 12 lub nowszego (ten telefon ma Android ${Build.VERSION.RELEASE})."
+            )
+        }
         var socket: Socket? = null
         var tls: SSLSocket? = null
         return try {
@@ -105,9 +115,10 @@ internal object PairingClient {
             Log.i(TAG, "PAIR_SPAKE rx=v${header.version} len=${theirMessage.size} keyLen=${sharedKey.size}")
 
             val auth = PairingAuth(sharedKey)
+            val ourText = AdbPubkey.toText(key)
             val ourInfo = PairingFrames.peerInfoPayload(
                 PairingFrames.PEER_INFO_TYPE_RSA_PUB_KEY,
-                AdbPubkey.toText(key)
+                ourText
             )
             val sealed = auth.encrypt(ourInfo)
             write(output, PairingFrames.TYPE_PEER_INFO, sealed)
@@ -136,6 +147,19 @@ internal object PairingClient {
                 .toString(Charsets.US_ASCII)
             Log.i(TAG, "PAIR_PEER_RX type=$theirType textLen=${theirText.length}")
 
+            // Telefon musi odesłać własną informację typu „klucz". Bez tego testu odbicie
+            // naszego własnego szyfrogramu (ten sam klucz AES, liczniki od zera w obie strony)
+            // odszyfrowałoby się poprawnie i wyszłoby „sparowano", choć klucz nie został przyjęty.
+            if (theirType != PairingFrames.PEER_INFO_TYPE_RSA_PUB_KEY) {
+                return Outcome(false, "Telefon przysłał nieoczekiwaną informację parowania (typ $theirType).")
+            }
+            // Odbicie naszego własnego szyfrogramu (ten sam klucz AES, liczniki od zera w obie
+            // strony) odszyfrowałoby się poprawnie i wyszłoby „sparowano" bez przyjęcia klucza.
+            if (theirText == ourText) {
+                Log.w(TAG, "PAIR_PEER_RX odbicie własnej informacji")
+                return Outcome(false, "Telefon nie potwierdził przyjęcia klucza — spróbuj ponownie ze świeżym kodem.")
+            }
+
             Outcome(true, "Sparowano. Telefon powinien pokazać to urządzenie na liście sparowanych.")
         } catch (e: IOException) {
             Log.w(TAG, "PAIR_FAIL ${e.javaClass.simpleName}: ${e.message}")
@@ -163,7 +187,14 @@ internal object PairingClient {
             if (step < 0) return null
             read += step
         }
-        return PairingFrames.parseHeader(bytes)
+        val header = PairingFrames.parseHeader(bytes) ?: return null
+        // Długość pochodzi z sieci, więc nie może sterować alokacją: adbd odrzuca 0 i wszystko
+        // powyżej 2 * rozmiar PeerInfo, i my robimy to samo (inaczej 0x7FFFFFFF to OOM).
+        if (header.payloadLength <= 0 || header.payloadLength > PairingFrames.MAX_PAYLOAD) {
+            Log.w(TAG, "PAIR_BAD_LEN type=${header.type} len=${header.payloadLength}")
+            return null
+        }
+        return header
     }
 
     private fun readFully(input: DataInputStream, length: Int): ByteArray {

@@ -246,20 +246,28 @@ fun PairingScreen(onBack: () -> Unit) {
                         status = "Łączę się z $host:$portNumber…"
                         scope.launch {
                             val outcome = withContext(Dispatchers.IO) {
-                                runCatching {
+                                // Tylko wyjątki, nie błędy: NoSuchMethodError albo OutOfMemoryError
+                                // nie mogą udawać „nie udało się wczytać klucza".
+                                try {
                                     val key = LocalAdb(
                                         context = context,
                                         keyDir = CallKeys.keyDir(context)
                                     ).applicationKey()
                                     PairingClient.pair(host, portNumber, code, key)
-                                }.getOrElse { error ->
-                                    PairingClient.Outcome(false, "Nie udało się wczytać klucza: ${error.message}")
+                                } catch (e: Exception) {
+                                    PairingClient.Outcome(false, "Nie udało się wczytać klucza: ${e.message}")
                                 }
                             }
-                            status = outcome.message
                             if (outcome.ok) {
-                                PairingState.markPaired(context)
+                                // Sukces protokołu to nie dowód, że telefon zna klucz — dopiero
+                                // powłoka otwarta tym kluczem jest dowodem. Bez tego kroku
+                                // moglibyśmy zapisać „sparowano" dla klucza, który nie działa.
+                                status = "Klucz przyjęty. Sprawdzam połączenie…"
+                                val check = withContext(Dispatchers.IO) { PairingState.verify(context) }
                                 pairedAt = PairingState.pairedAt(context)
+                                status = if (check.paired) outcome.message else check.message
+                            } else {
+                                status = outcome.message
                             }
                             busy = false
                         }
@@ -291,12 +299,33 @@ internal fun parseTarget(raw: String, fallbackHost: String?): Pair<String, Int>?
         val host = fallbackHost ?: return null
         return if (port in 1..65535) host to port else null
     }
+    // Sam adres bez portu (cztery grupy po 1–3 cyfry) to nie port — bez tego „192.168.1.5"
+    // zostałoby rozczytane jako host 192.168.1 i port 5.
+    val groups = text.split('.')
+    if (':' !in text && groups.size == 4 &&
+        groups.all { part -> part.isNotEmpty() && part.length <= 3 && part.all { it.isDigit() } }
+    ) {
+        return null
+    }
     val separator = maxOf(text.lastIndexOf(':'), text.lastIndexOf('.'))
     if (separator <= 0 || separator == text.lastIndex) return null
     val host = text.substring(0, separator).trim().trimEnd('.', ':')
     val port = text.substring(separator + 1).trim().toIntOrNull() ?: return null
     if (host.isBlank() || port !in 1..65535) return null
+    if (!isLocalAddress(host)) return null
     return host to port
+}
+
+/** Parowanie ma sens tylko z telefonem w tej samej sieci — nie z dowolnym adresem z internetu. */
+internal fun isLocalAddress(host: String): Boolean {
+    if (host == "localhost") return true
+    val parts = host.split('.')
+    if (parts.size != 4) return false
+    val numbers = parts.map { it.toIntOrNull() ?: return false }
+    if (numbers.any { it !in 0..255 }) return false
+    return numbers[0] == 127 || numbers[0] == 10 ||
+        (numbers[0] == 192 && numbers[1] == 168) ||
+        (numbers[0] == 172 && numbers[1] in 16..31)
 }
 
 /** Data sparowania w formie „13 grudnia, 12:40". */

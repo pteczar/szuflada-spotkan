@@ -59,9 +59,17 @@ internal object PairingState {
                 Result(false, "Telefon odpowiedział, ale nie tą powłoką: ${answer.take(80)}")
             }
         } catch (e: Exception) {
-            forget(context)
-            Log.w(TAG, "PAIR_CHECK ${e.javaClass.simpleName}: ${e.message}")
-            Result(false, "Brak połączenia kluczem aplikacji: ${e.message ?: e.javaClass.simpleName}")
+            // Odmowa klucza to fakt trwały; brak Wi-Fi, wyłączone debugowanie albo zajęty port
+            // to chwilowa przeszkoda i nie wolno nimi kasować zapisanego sparowania.
+            val message = e.message.orEmpty()
+            val rejected = listOf("uwierzytelnien", "odrzucił", "AUTH").any { message.contains(it, ignoreCase = true) }
+            if (rejected) forget(context)
+            Log.w(TAG, "PAIR_CHECK ${e.javaClass.simpleName}: $message rejected=$rejected")
+            Result(
+                false,
+                if (rejected) "Telefon nie zna już klucza aplikacji: $message"
+                else "Nie udało się teraz sprawdzić połączenia (sieć, debugowanie bezprzewodowe): $message"
+            )
         } finally {
             runCatching { adb.close() }
         }

@@ -31,6 +31,9 @@ internal object PairingFrames {
     /** Ładunek PeerInfo na drucie: zaszyfrowana struktura razem z tagiem GCM. */
     const val PEER_INFO_PAYLOAD = PEER_INFO_SIZE + GCM_TAG_BYTES
 
+    /** Górna granica ładunku przyjmowanego z sieci — `kMaxPeerInfoSize * 2` z AOSP. */
+    const val MAX_PAYLOAD = PEER_INFO_SIZE * 2
+
     fun header(type: Int, payloadLength: Int): ByteArray = byteArrayOf(
         VERSION.toByte(),
         type.toByte(),
@@ -50,6 +53,9 @@ internal object PairingFrames {
             ((bytes[offset + 3].toInt() and 0xff) shl 16) or
             ((bytes[offset + 4].toInt() and 0xff) shl 8) or
             (bytes[offset + 5].toInt() and 0xff)
+        // Długość przychodzi z sieci, więc nie może sterować alokacją: ogłaszamy ją nieprawidłową
+        // zamiast tworzyć tablicę na gigabajty (adbd robi to samo).
+        if (length <= 0 || length > MAX_PAYLOAD) return null
         return Header(version, type, length)
     }
 

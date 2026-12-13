@@ -1,0 +1,22 @@
+SPAKE2 — vendored source notice
+================================
+
+The files `Spake2.kt` and `Curve25519.kt` in this directory are a port of
+https://github.com/dinbtechit/spake2-boringssl, which is itself a Kotlin port of the
+BoringSSL `spake2` implementation shipped in AOSP (`third_party/spake2`).
+
+Upstream project: dinbtechit/spake2-boringssl
+License: Apache License, Version 2.0
+License text: https://www.apache.org/licenses/LICENSE-2.0
+
+The files are vendored unchanged in behaviour: the only edit made here is the package
+declaration (`io.github.dinbtechit.spake2`), so they can live inside this application without
+adding a Gradle dependency (the project rule in `docs/CONTRACT.md` forbids new dependencies
+without integrator approval).
+
+Why they are here: adb wireless pairing needs SPAKE2 over Ed25519 with the exact point
+encodings and transcript order that `adbd` uses. The maths is checked by
+`app/src/test/java/pl/teczar/szuflada/crypto/Spake2VendorTest.kt`, and the wire format is
+proven by a successful pairing against a real phone.
+
+No modifications to the algorithm were made. If you change these files, record it here.

@@ -78,6 +78,25 @@ class PairingFramesTest {
     }
 
     @Test
+    fun `payload length from the peer is bounded before any allocation`() {
+        // 0x7FFFFFFF w nagłówku nie może dojść do ByteArray(length).
+        val huge = byteArrayOf(1, 1, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
+        assertNull(PairingFrames.parseHeader(huge))
+        val zero = byteArrayOf(1, 1, 0, 0, 0, 0)
+        assertNull(PairingFrames.parseHeader(zero))
+        val max = PairingFrames.header(PairingFrames.TYPE_PEER_INFO, PairingFrames.MAX_PAYLOAD)
+        assertEquals(PairingFrames.MAX_PAYLOAD, PairingFrames.parseHeader(max)?.payloadLength)
+    }
+
+    @Test
+    fun `target refuses a bare address and a host outside the local network`() {
+        assertNull("sam adres to nie port", parseTarget("192.168.1.5", null))
+        assertNull("host spoza sieci lokalnej", parseTarget("8.8.8.8:1234", null))
+        assertEquals(Pair("10.0.0.7", 37577), parseTarget("10.0.0.7.37577", null) ?: error("null"))
+        assertEquals(Pair("192.168.100.138", 37577), parseTarget("192.168.100.138.37577", null) ?: error("null"))
+    }
+
+    @Test
     fun `encrypted peer info is sixteen bytes longer than the struct`() {
         assertEquals(PairingFrames.PEER_INFO_SIZE + PairingFrames.GCM_TAG_BYTES, PairingFrames.PEER_INFO_PAYLOAD)
         assertEquals(8208, PairingFrames.PEER_INFO_PAYLOAD)

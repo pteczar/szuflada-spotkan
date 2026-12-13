@@ -9,8 +9,9 @@ import javax.crypto.spec.SecretKeySpec
  * Szyfrowanie wymiany informacji o drugiej stronie w parowaniu adb (AOSP `aes_128_gcm.cpp`).
  *
  * Klucz AES-128 powstaje z klucza SPAKE2 przez HKDF-SHA256 (sól pusta, `info` bez bajtu
- * zerowego), a nonce to licznik LE64 dopisany do czterech zer — osobny dla wysyłania i odbioru,
- * oba startują od zera. Tag GCM ma 16 bajtów i jedzie na końcu szyfrogramu.
+ * zerowego), a nonce to dwanaście bajtów, w których licznik zajmuje **bajty 0..7** (kolejność
+ * little-endian), a bajty 8..11 są wyzerowane — osobny licznik dla wysyłania i odbioru, oba
+ * startują od zera. Tag GCM ma 16 bajtów i jedzie na końcu szyfrogramu.
  */
 internal class PairingAuth(keyMaterial: ByteArray) {
 
@@ -45,6 +46,7 @@ internal class PairingAuth(keyMaterial: ByteArray) {
 
         /** HKDF-SHA256 z RFC 5869; pusta sól oznacza 32 bajty zer (tak jak `nullptr, 0` w AOSP). */
         internal fun hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
+            require(length in 0..255 * 32) { "HKDF-SHA256 wyprowadza najwyżej 8160 bajtów" }
             val mac = Mac.getInstance("HmacSHA256")
             val effectiveSalt = if (salt.isEmpty()) ByteArray(32) else salt
             mac.init(SecretKeySpec(effectiveSalt, "HmacSHA256"))
