@@ -208,7 +208,8 @@ internal object CallImporter {
         if (!muxed.ok) return SessionResult.Failed(muxed.error ?: "muxowanie nie powiodło się")
 
         val saved = persist(
-            context, meetingId, meta, muxed.path, muxed.sizeBytes, muxed.durationMs, peak <= 0, captureSource
+            context, meetingId, meta, muxed.path, muxed.sizeBytes, muxed.durationMs, peak <= 0, captureSource,
+            isVoip = source == voipPcm
         )
         if (!saved) return SessionResult.Failed("zapis wpisu nie powiódł się")
 
@@ -225,7 +226,8 @@ internal object CallImporter {
         sizeBytes: Long,
         durationMs: Long,
         silent: Boolean,
-        captureSource: Int?
+        captureSource: Int?,
+        isVoip: Boolean = false
     ): Boolean {
         return try {
             val db = ServiceLocator.db
@@ -247,7 +249,11 @@ internal object CallImporter {
 
             // Rejestr połączeń jest jedynym miejscem, gdzie numer jest także dla rozmów
             // wychodzących; szukamy dopiero tutaj, bo sesja jest już domknięta i znamy jej koniec.
-            val caller = CallerLookup.find(context, startUtcMs, endUtcMs)
+            //
+            // Wyjątek: rozmowa internetowa. WhatsApp nie zapisuje się w rejestrze, więc każde
+            // trafienie w oknie ±3 min to cudze połączenie — 13.12 rozmowa z Matthiasem dostała
+            // nazwę „Lina Sokol" po nieodebranych próbach do niej zaraz po rozmowie.
+            val caller = if (isVoip) null else CallerLookup.find(context, startUtcMs, endUtcMs)
 
             db.withTransaction {
                 val existing = db.meetingDao().byId(meetingId)

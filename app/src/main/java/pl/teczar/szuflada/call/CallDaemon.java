@@ -100,7 +100,13 @@ public final class CallDaemon {
         long firstAudioAt = 0L;
         // Rozmowa VoIP nie przechodzi przez `VOICE_CALL`, więc obok nagrywamy mikrofon — ale tylko
         // wtedy, gdy inna aplikacja faktycznie go trzyma. Inaczej mikrofon byłby otwarty bez powodu.
-        VoipCapture voip = new VoipCapture(base + ".voip.pcm", bufSize);
+        Object audioManager = null;
+        try {
+            android.content.Context ctx = shellCtxCached();
+            audioManager = ctx == null ? null : ctx.getSystemService(android.content.Context.AUDIO_SERVICE);
+        } catch (Throwable ignored) {
+        }
+        VoipCapture voip = new VoipCapture(base + ".voip.pcm", bufSize, audioManager);
         voip.start();
         long bytes = 0;
         int peak = 0;
@@ -213,7 +219,11 @@ public final class CallDaemon {
         voip.stopAndClose();
         long endedAt = System.currentTimeMillis();
         int written = new File(pcmPath).isFile() ? wrapWav(pcmPath, base + ".wav") : 0;
-        writeSidecar(base + ".json", startedAt, endedAt, bytes, peak, written, voip.bytes, voip.peak);
+        // Rozmowa WhatsApp nie uruchamia ścieżki telefonicznej, więc `startedAt` zostawał czasem
+        // uzbrojenia (np. 10:05 przy rozmowie o 10:16). Wpis w bibliotece ma wtedy złą godzinę.
+        long entryStartAt = startedAt;
+        if (bytes == 0L && voip.firstAt > 0L) entryStartAt = voip.firstAt;
+        writeSidecar(base + ".json", entryStartAt, endedAt, bytes, peak, written, voip.bytes, voip.peak);
         System.out.println("DONE bytes=" + bytes + " wav=" + written + " voipBytes=" + voip.bytes
                 + " voipPeak=" + voip.peak + " wall_ms=" + (endedAt - startedAt));
         // Powiadomienie żyje w SystemUI i przeżyje ten proces. Broadcast budzi aplikację, która je gasi
@@ -264,6 +274,14 @@ public final class CallDaemon {
                 || source == MediaRecorder.AudioSource.VOICE_RECOGNITION
                 || source == MediaRecorder.AudioSource.VOICE_COMMUNICATION
                 || source == MediaRecorder.AudioSource.UNPROCESSED;
+    }
+
+    private static Context cachedCtx;
+
+    /** Ten sam kontekst powłoki dla wszystkich wątków — budowanie go kosztuje i loguje. */
+    private static Context shellCtxCached() {
+        if (cachedCtx == null) cachedCtx = systemContext();
+        return cachedCtx;
     }
 
     private static Context systemContext() {
@@ -470,17 +488,37 @@ public final class CallDaemon {
         private final int bufSize;
         private volatile boolean running = true;
         volatile boolean sawCall = false;
+        /** Kiedy pierwszy raz otworzyliśmy mikrofon — czas rozmowy VoIP do wpisu w bibliotece. */
+        volatile long firstAt = 0L;
         volatile long bytes = 0L;
         volatile int peak = 0;
         private volatile long goneAt = 0L;
         private AudioRecord record;
         private OutputStream out;
 
-        VoipCapture(String path, int bufSize) {
+        private final Object audioManager;
+
+        VoipCapture(String path, int bufSize, Object audioManager) {
             super("szuflada-voip");
             this.path = path;
             this.bufSize = bufSize;
+            this.audioManager = audioManager;
             setDaemon(true);
+        }
+
+        /**
+         * Czy system jest w trybie rozmowy internetowej. Lista aktywnych nagrywaczy z `dumpsys audio`
+         * bywa niekompletna (13.12: z 11 min rozmowy WhatsApp widocznych było 74 s), a tryb audio
+         * zmienia się w momencie rozpoczęcia rozmowy i jest tani do odczytu.
+         */
+        private boolean inCommunicationMode() {
+            try {
+                java.lang.reflect.Method m = audioManager.getClass().getMethod("getMode");
+                Object v = m.invoke(audioManager);
+                return v instanceof Integer && (Integer) v == 3; // MODE_IN_COMMUNICATION
+            } catch (Throwable t) {
+                return false;
+            }
         }
 
         long goneForMs() {
@@ -524,6 +562,11 @@ public final class CallDaemon {
             byte[] buf = new byte[bufSize];
             while (running) {
                 String[] other = otherCallRecorder();
+                if (other == null && audioManager != null && inCommunicationMode()) {
+                    // Tryb rozmowy internetowej trwa także wtedy, gdy `dumpsys audio` nie pokazuje
+                    // klienta nagrywania — bez tego początek rozmowy wypadał z nagrania.
+                    other = new String[]{"tryb-rozmowy", "MODE_IN_COMMUNICATION"};
+                }
                 if (other == null) {
                     if (out != null) {
                         close();
@@ -552,6 +595,7 @@ public final class CallDaemon {
                         // Dopisujemy, nie nadpisujemy: nagrywacz VoIP zamyka się i otwiera przy
                         // każdym zniknięciu drugiego procesu z mikrofonem. Nadpisywanie kasowało
                         // całą rozmowę i zostawiało jej ogon — 13.12 z 5,5 min zostało 31 s.
+                        if (firstAt == 0L) firstAt = System.currentTimeMillis();
                         out = new FileOutputStream(path, true);
                         record.startRecording();
                         System.out.println("VOIP mic open at=" + now());

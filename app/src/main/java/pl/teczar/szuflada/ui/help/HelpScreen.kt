@@ -73,7 +73,9 @@ private val SECTIONS = listOf(
             "od HH:MM” z przyciskiem „Zatrzymaj”. Jeśli telefon zna rozmówcę, wpis dostanie jego " +
             "nazwę albo numer — inaczej zostaje „Rozmowa · HH:MM”. Rozmowy przez internet " +
             "(WhatsApp, Telegram) nagrywają się tylko z mikrofonu, czyli słychać Ciebie — wiersz " +
-            "dostanie wtedy oznaczenie „Jedna strona”."
+            "dostanie wtedy oznaczenie „Jedna strona”. WhatsApp nie zapisuje rozmów w rejestrze " +
+            "telefonu, więc taki wpis nie dostanie nazwy sam — zobaczysz chip „Nadaj nazwę”. " +
+            "Dotknij wpisu i wybierz „Zmień temat”, żeby go podpisać."
     ),
     HelpSection(
         "Transkrypt i pliki TXT",

@@ -563,6 +563,11 @@ private fun MeetingRowItem(
                 ) {
                     StatusChip("Jedna strona — z mikrofonu", ChipTone.WARN)
                 }
+                // Rozmowy internetowej nie ma w rejestrze telefonu, więc wpis nie dostaje nazwy
+                // automatycznie — mówimy wprost, że trzeba ją nadać samemu.
+                if (isCall && row.meeting.topic.isNullOrBlank()) {
+                    StatusChip("Nadaj nazwę", ChipTone.WARN)
+                }
                 if (row.interrupted) {
                     // Cisza w pliku rozmowy znaczy „nic nie przechwycono” — nie ma czego odsłuchiwać.
                     StatusChip(if (isCall) "Nie nagrano" else "Nagranie przerwane", ChipTone.WARN)
