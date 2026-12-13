@@ -56,7 +56,8 @@ import java.net.NetworkInterface
 fun PairingScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var port by remember { mutableStateOf("") }
+    // Pole przyjmuje sam port (np. 37123) albo cały adres z okna parowania (192.168.100.138:37123).
+    var target by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -107,11 +108,17 @@ fun PairingScreen(onBack: () -> Unit) {
             }
 
             OutlinedTextField(
-                value = port,
-                onValueChange = { value -> port = value.filter { it.isDigit() }.take(5) },
-                label = { Text("Port parowania") },
+                value = target,
+                onValueChange = { value ->
+                    target = value.filter { it.isDigit() || it == '.' || it == ':' }.take(21)
+                },
+                label = { Text("Port albo adres z parowania") },
+                placeholder = { Text("np. 37123 albo 192.168.100.138:37123") },
+                supportingText = {
+                    Text("Sam port wystarczy — adres telefonu biorę z sieci powyżej. Kropki wpisuj tylko, gdy podajesz cały adres.")
+                },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -128,17 +135,21 @@ fun PairingScreen(onBack: () -> Unit) {
                     if (busy) "Paruję…" else "Paruj",
                     {
                         if (busy) return@PrimaryAction
-                        val portNumber = port.toIntOrNull()
+                        val raw = target.trim()
+                        val hostPart = if (raw.contains(':')) raw.substringBefore(':').trim() else ""
+                        val portPart = if (raw.contains(':')) raw.substringAfter(':').trim() else raw
+                        val portNumber = portPart.toIntOrNull()
+                        val host = hostPart.ifBlank { address ?: "" }
                         if (portNumber == null || portNumber !in 1..65535) {
-                            status = "Podaj port z okna parowania."
+                            status = "Podaj port z okna parowania (sam numer, np. 37123)."
                             return@PrimaryAction
                         }
-                        if (address == null) {
-                            status = "Brak adresu Wi-Fi."
+                        if (host.isBlank()) {
+                            status = "Brak adresu Wi-Fi — wpisz adres w formacie 192.168.1.10:$portNumber."
                             return@PrimaryAction
                         }
                         busy = true
-                        status = "Łączę się z ${address}:$portNumber…"
+                        status = "Łączę się z $host:$portNumber…"
                         scope.launch {
                             val outcome = withContext(Dispatchers.IO) {
                                 runCatching {
@@ -146,7 +157,7 @@ fun PairingScreen(onBack: () -> Unit) {
                                         context = context,
                                         keyDir = CallKeys.keyDir(context)
                                     ).applicationKey()
-                                    PairingClient.pair(address, portNumber, code, key)
+                                    PairingClient.pair(host, portNumber, code, key)
                                 }.getOrElse { error ->
                                     PairingClient.Outcome(false, "Nie udało się wczytać klucza: ${error.message}")
                                 }
