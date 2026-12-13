@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +40,10 @@ import kotlinx.coroutines.withContext
 import pl.teczar.szuflada.call.CallKeys
 import pl.teczar.szuflada.call.LocalAdb
 import pl.teczar.szuflada.call.pairing.PairingClient
+import pl.teczar.szuflada.call.pairing.PairingDiscovery
 import pl.teczar.szuflada.ui.components.MetaText
 import pl.teczar.szuflada.ui.components.PrimaryAction
+import pl.teczar.szuflada.ui.components.SecondaryAction
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -61,8 +64,28 @@ fun PairingScreen(onBack: () -> Unit) {
     var target by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val address = remember { localAddress() }
+
+    // Okno parowania ogłasza się w sieci tylko wtedy, gdy jest otwarte — dlatego szukamy od razu
+    // po wejściu i na żądanie, a nie w tle przez cały czas.
+    fun searchForWindow() {
+        if (searching) return
+        searching = true
+        scope.launch {
+            val found = withContext(Dispatchers.IO) { PairingDiscovery.find(context) }
+            if (found != null) {
+                target = found.port.toString()
+                status = "Znalazłem okno parowania (port ${found.port}). Wpisz sześciocyfrowy kod i dotknij „Paruj”."
+            } else {
+                status = "Nie widzę otwartego okna parowania. Otwórz je w Ustawieniach i dotknij „Szukaj okna”."
+            }
+            searching = false
+        }
+    }
+
+    LaunchedEffect(Unit) { searchForWindow() }
 
     Scaffold(
         topBar = {
@@ -148,6 +171,10 @@ fun PairingScreen(onBack: () -> Unit) {
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SecondaryAction(
+                    if (searching) "Szukam…" else "Szukaj okna",
+                    { searchForWindow() }
+                )
                 PrimaryAction(
                     if (busy) "Paruję…" else "Paruj",
                     {
