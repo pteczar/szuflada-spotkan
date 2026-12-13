@@ -2,6 +2,7 @@ package pl.teczar.szuflada.call
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -61,6 +62,52 @@ class CaptureSourceTest {
         dir.setLastModified(old)
         File(dir, "daemon.log").setLastModified(old)
         assertEquals(false, CallImporter.isEmptySessionJunk(dir))
+    }
+
+    @Test
+    fun `two calls in one session are cut at the byte offsets the daemon logged`() {
+        val dir = tmp.newFolder("20261213_103737")
+        val log = File(dir, "daemon.log")
+        log.writeText(
+            """
+            READY /x/audio.pcm state=1
+            VOIP SEG_OPEN bytes=0 at=1797153073000
+            VOIP SEG_CLOSE bytes=20256000 at=1797153213000
+            VOIP SEG_OPEN bytes=20256000 at=1797153229000
+            VOIP SEG_CLOSE bytes=24432000 at=1797153252000
+            DONE bytes=0 voipBytes=24432000
+            """.trimIndent()
+        )
+        val segments = CallImporter.readVoipSegments(log)
+        assertEquals(2, segments.size)
+        assertEquals(0L, segments[0].startByte)
+        assertEquals(20256000L, segments[0].endByte)
+        assertEquals(20256000L, segments[1].startByte)
+        assertEquals(24432000L, segments[1].endByte)
+        assertEquals(1797153073000L, segments[0].startAt)
+        assertEquals(1797153252000L, segments[1].endAt)
+    }
+
+    @Test
+    fun `unclosed call segment is ignored`() {
+        val dir = tmp.newFolder("20261213_110000")
+        val log = File(dir, "daemon.log")
+        log.writeText(
+            """
+            VOIP SEG_OPEN bytes=0 at=1797153073000
+            VOIP SEG_CLOSE bytes=96000 at=1797153085000
+            VOIP SEG_OPEN bytes=96000 at=1797153099000
+            """.trimIndent()
+        )
+        assertEquals(1, CallImporter.readVoipSegments(log).size)
+    }
+
+    @Test
+    fun `session without markers stays a single call`() {
+        val dir = tmp.newFolder("20261213_101034")
+        val log = File(dir, "daemon.log")
+        log.writeText("VOIP end bytes=7104000 peak=16529 at=10:13:00\nDONE bytes=0\n")
+        assertTrue(CallImporter.readVoipSegments(log).isEmpty())
     }
 
     @Test

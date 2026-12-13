@@ -35,6 +35,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object CallImporter {
 
     private const val STOP_MARKER = "audio.stop"
+    /** Poniżej dwóch sekund to nie rozmowa, a stuknięcie w mikrofon. */
+    private const val MIN_SEGMENT_BYTES = 2L * 48_000L * 2L
 
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -142,6 +144,17 @@ internal object CallImporter {
             android.media.MediaRecorder.AudioSource.MIC
         } else {
             readCaptureSource(File(dir, "daemon.log"))
+        }
+
+        // Jedna sesja może objąć kilka rozmów pod rząd: demon czeka 15 s ciszy, zanim zamknie
+        // nagranie, więc drugi telefon w tej przerwie wchodzi do tego samego pliku. Granice
+        // zapisuje w logu (VOIP SEG_OPEN/SEG_CLOSE z licznikiem bajtów) i tu je rozcinamy.
+        if (source == voipPcm) {
+            val segments = readVoipSegments(File(dir, "daemon.log"))
+                .filter { it.endByte - it.startByte >= MIN_SEGMENT_BYTES }
+            if (segments.size >= 2) {
+                return importVoipSegments(context, dir, source, segments, sidecar)
+            }
         }
 
         val meetingId = meetingIdFor(dir.name)
@@ -361,6 +374,151 @@ internal object CallImporter {
         val newest = files.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
         return nowMs - newest > 60L * 60L * 1000L
     }
+
+    /** Jedna rozmowa wewnątrz sesji: zakres bajtów w `audio.voip.pcm` i jej czas. */
+    internal data class VoipSegment(
+        val startByte: Long,
+        val endByte: Long,
+        val startAt: Long,
+        val endAt: Long
+    )
+
+    /**
+     * Granice rozmów zapisane przez demona w `daemon.log`. Pusty wynik znaczy „starszy demon,
+     * bez znaczników” — wtedy cała sesja zostaje jedną rozmową, jak dotąd.
+     */
+    internal fun readVoipSegments(log: File): List<VoipSegment> = runCatching {
+        if (!log.isFile) return emptyList()
+        val open = Regex("""VOIP SEG_OPEN bytes=(\d+) at=(\d+)""")
+        val close = Regex("""VOIP SEG_CLOSE bytes=(\d+) at=(\d+)""")
+        val found = mutableListOf<VoipSegment>()
+        var pendingStart = -1L
+        var pendingAt = 0L
+        log.useLines { lines ->
+            for (line in lines) {
+                open.find(line)?.let {
+                    pendingStart = it.groupValues[1].toLong()
+                    pendingAt = it.groupValues[2].toLong()
+                }
+                close.find(line)?.let {
+                    val end = it.groupValues[1].toLong()
+                    val endAt = it.groupValues[2].toLong()
+                    if (pendingStart >= 0L && end > pendingStart) {
+                        found += VoipSegment(pendingStart, end, pendingAt, endAt)
+                    }
+                    pendingStart = -1L
+                }
+            }
+        }
+        found
+    }.getOrDefault(emptyList())
+
+    /** Kopiuje zakres bajtów do osobnego pliku — dalej wszystko idzie zwykłą ścieżką importu. */
+    private fun copyRange(source: File, target: File, startByte: Long, endByte: Long): Boolean =
+        runCatching {
+            val length = endByte - startByte
+            if (length <= 0L) return false
+            source.inputStream().use { input ->
+                var skipped = 0L
+                while (skipped < startByte) {
+                    val step = input.skip(startByte - skipped)
+                    if (step <= 0L) return false
+                    skipped += step
+                }
+                target.outputStream().use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    var left = length
+                    while (left > 0L) {
+                        val read = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                        if (read <= 0) break
+                        output.write(buf, 0, read)
+                        left -= read
+                    }
+                }
+            }
+            target.length() > 0L
+        }.getOrDefault(false)
+
+    /** Każda rozmowa z osobna: własny wpis, własny czas i własna długość. */
+    private suspend fun importVoipSegments(
+        context: Context,
+        dir: File,
+        pcm: File,
+        segments: List<VoipSegment>,
+        sidecar: JSONObject?
+    ): SessionResult {
+        var imported = 0
+        var lastId: String? = null
+        Log.i("Szuflada", "CALL split: rozmów w sesji " + dir.name + " = " + segments.size)
+        segments.forEachIndexed { index, segment ->
+            val meetingId = meetingIdFor(dir.name) + "-s" + (index + 1)
+            val part = File(dir, "part_" + (index + 1) + ".pcm")
+            val copied = copyRange(pcm, part, segment.startByte, segment.endByte)
+            Log.i("Szuflada", "CALL split czesc " + (index + 1) + ": bajty " + segment.startByte + ".."
+                + segment.endByte + " kopiowanie=" + copied + " plik=" + part.length())
+            if (copied) {
+                val ok = importOneCall(
+                    context, dir, meetingId, part, segment.startAt, sidecar,
+                    android.media.MediaRecorder.AudioSource.MIC
+                )
+                Log.i("Szuflada", "CALL split czesc " + (index + 1) + ": zapis=" + ok)
+                if (ok) {
+                    imported++
+                    lastId = meetingId
+                }
+            }
+            part.delete()
+        }
+        if (imported == 0) return SessionResult.Failed("nie udało się zapisać żadnej rozmowy z sesji")
+        dir.deleteRecursively()
+        return SessionResult.Imported(lastId ?: meetingIdFor(dir.name))
+    }
+
+    /** Wspólny ogon importu: transkodowanie, muxowanie i wpis w bazie dla jednego pliku audio. */
+    private suspend fun importOneCall(
+        context: Context,
+        dir: File,
+        meetingId: String,
+        audio: File,
+        startedAtUtcMs: Long,
+        sidecar: JSONObject?,
+        captureSource: Int?
+    ): Boolean = runCatching {
+        val sampleRate = sidecar?.optInt("sampleRate", 0)?.takeIf { it > 0 } ?: 48_000
+        val channels = sidecar?.optInt("channels", 0)?.takeIf { it > 0 } ?: 1
+        val peak = CallTranscoder.pcmPeak(audio)
+        val durationMs = CallTranscoder.pcmDurationMs(audio, sampleRate, channels)
+        if (durationMs < 800L) return false
+        val journal = File(dir, "frames_" + meetingId + ".adts")
+        val transcoded = CallTranscoder.pcmToAdtsJournal(audio, journal, sampleRate, channels)
+        if (!transcoded.ok) {
+            journal.delete()
+            return false
+        }
+        val meta = RecordingMeta(
+            meetingId = meetingId,
+            sampleRate = sampleRate,
+            channels = channels,
+            bitRate = 64_000,
+            mime = "audio/mp4a-latm",
+            aacProfile = 2,
+            startedAtUtcMs = startedAtUtcMs,
+            zoneId = ZoneId.systemDefault().id,
+            frameCount = transcoded.frameCount,
+            durationMs = durationMs,
+            csd0 = null,
+            accountId = ServiceLocator.settings.accountId,
+            rootFolderId = ServiceLocator.settings.rootFolderId,
+            completed = true
+        )
+        val muxed = RecordingMuxer.mux(context, meetingId, meta, journal)
+        journal.delete()
+        if (!muxed.ok) return false
+        persist(
+            context, meetingId, meta, muxed.path, muxed.sizeBytes, muxed.durationMs, peak <= 0,
+            captureSource, isVoip = true
+        )
+    }.getOrDefault(false)
 
     internal fun readCaptureSource(log: File): Int? = runCatching {
         if (!log.isFile) return null

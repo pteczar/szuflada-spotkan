@@ -491,6 +491,8 @@ public final class CallDaemon {
         /** Kiedy pierwszy raz otworzyliśmy mikrofon — czas rozmowy VoIP do wpisu w bibliotece. */
         volatile long firstAt = 0L;
         volatile long bytes = 0L;
+        /** Ile bajtów faktycznie zapisaliśmy — po tym importer tnie plik na osobne rozmowy. */
+        volatile long written = 0L;
         volatile int peak = 0;
         private volatile long goneAt = 0L;
         private AudioRecord record;
@@ -538,6 +540,7 @@ public final class CallDaemon {
 
         private void close() {
             if (out != null) {
+                System.out.println("VOIP SEG_CLOSE bytes=" + written + " at=" + System.currentTimeMillis());
                 try {
                     out.close();
                 } catch (IOException ignored) {
@@ -596,6 +599,7 @@ public final class CallDaemon {
                         // każdym zniknięciu drugiego procesu z mikrofonem. Nadpisywanie kasowało
                         // całą rozmowę i zostawiało jej ogon — 13.12 z 5,5 min zostało 31 s.
                         if (firstAt == 0L) firstAt = System.currentTimeMillis();
+                        System.out.println("VOIP SEG_OPEN bytes=" + written + " at=" + System.currentTimeMillis());
                         out = new FileOutputStream(path, true);
                         record.startRecording();
                         System.out.println("VOIP mic open at=" + now());
@@ -622,6 +626,7 @@ public final class CallDaemon {
                     if (read <= 0) continue;
                     try {
                         out.write(buf, 0, read);
+                        written += read;
                     } catch (IOException e) {
                         System.out.println("VOIP write fail " + e);
                         close();
