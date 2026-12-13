@@ -154,7 +154,9 @@ public final class CallDaemon {
                     // zapisywać godzin ciszy (96 kB/s = 8 GB na dobę) ani zaczynać się od zera:
                     // nagranie ma zaczynać się tam, gdzie zaczyna się rozmowa.
                     if (out == null && bufPeak >= CallSilenceRule.PEAK_THRESHOLD) {
-                        out = new FileOutputStream(pcmPath);
+                        // Dopisujemy z tego samego powodu co przy VoIP: ponowne otwarcie po
+                        // utracie źródła nie może skasować tego, co już nagrane.
+                        out = new FileOutputStream(pcmPath, true);
                         firstAudioAt = System.currentTimeMillis() - (read / (SAMPLE_RATE * 2L)) * 1000L;
                         startedAt = firstAudioAt;
                         System.out.println("AUDIO_START bufPeak=" + bufPeak + " at=" + now());
@@ -547,7 +549,10 @@ public final class CallDaemon {
                             Thread.sleep(3000);
                             continue;
                         }
-                        out = new FileOutputStream(path);
+                        // Dopisujemy, nie nadpisujemy: nagrywacz VoIP zamyka się i otwiera przy
+                        // każdym zniknięciu drugiego procesu z mikrofonem. Nadpisywanie kasowało
+                        // całą rozmowę i zostawiało jej ogon — 13.12 z 5,5 min zostało 31 s.
+                        out = new FileOutputStream(path, true);
                         record.startRecording();
                         System.out.println("VOIP mic open at=" + now());
                     } catch (Throwable t) {

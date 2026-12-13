@@ -120,7 +120,11 @@ internal object CallImporter {
         val wav = File(dir, "audio.wav").takeIf { it.isFile && it.length() > 0L }
         // Rozmowa VoIP nie idzie przez `VOICE_CALL`, więc jej treść jest w `voip.pcm` — i to ono
         // jest wtedy rozmową, a nie puste nagranie telefoniczne.
-        val voipPcm = File(dir, "voip.pcm").takeIf { it.isFile && it.length() > 0L }
+        // Demon pisze `audio.voip.pcm` (baza sesji to `audio`), a nie `voip.pcm` — bez tej nazwy
+        // import brał 6 s ciszy po rozmowie WhatsApp zamiast 32 s samej rozmowy (zmierzone 13.12).
+        val voipPcm = listOf("audio.voip.pcm", "voip.pcm")
+            .map { File(dir, it) }
+            .firstOrNull { it.isFile && it.length() > 0L }
         val source = listOfNotNull(voipPcm, pcm, wav).maxByOrNull { it.length() } ?: run {
             // Katalog bez audio to pozostałość po nieudanym uzbrojeniu — po godzinie nie ma czego
             // ratować, a bez sprzątania każdy raport importu kończy się licznikiem błędów.
@@ -130,7 +134,8 @@ internal object CallImporter {
             }
             return SessionResult.Failed("brak pliku audio")
         }
-        val sidecar = readSidecar(File(dir, "call.json"))
+        val sidecar = readSidecar(File(dir, "audio.json"))
+            ?: readSidecar(File(dir, "call.json"))
         // Demon zapisuje SOURCE <numer> przy starcie; to jedyny ślad, czy nagranie ma obie strony.
         val captureSource = if (source == voipPcm) {
             // Nagranie z mikrofonu ma z definicji jedną stronę — chip w bibliotece musi to mówić.
@@ -160,7 +165,14 @@ internal object CallImporter {
         val peak = CallTranscoder.pcmPeak(source)
         val pcmDuration = CallTranscoder.pcmDurationMs(source, sampleRate, channels)
         if (pcmDuration < 500L) {
-            // Za krótkie, żeby było rozmową; zostawiamy plik człowiekowi, ale nie zaśmiecamy biblioteki.
+            // Za krótkie, żeby było rozmową. Świeżą sesję zostawiamy człowiekowi (może właśnie trwa),
+            // ale starszą niż doba kasujemy: inaczej każde uruchomienie raportuje dziesiątki
+            // „błędów importu” po testowych uzbrojeniach i nikt nie wie, co z tym zrobić.
+            val ageMs = System.currentTimeMillis() - dir.lastModified()
+            if (ageMs > 24 * 60 * 60 * 1000L) {
+                dir.deleteRecursively()
+                return SessionResult.Skipped
+            }
             return SessionResult.Failed("nagranie krótsze niż 0,5 s")
         }
 
@@ -331,11 +343,16 @@ internal object CallImporter {
      */
     internal fun isEmptySessionJunk(dir: File, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (File(dir, "audio.pcm").isFile || File(dir, "audio.wav").isFile) return false
-        if (File(dir, "voip.pcm").isFile) return false
+        if (File(dir, "audio.voip.pcm").isFile || File(dir, "voip.pcm").isFile) return false
         // Bez znacznika stopu nie wiemy, czy sesja się skończyła: uzbrojony demon trzyma katalog
         // otwarty, a plik audio powstaje dopiero przy pierwszym dźwięku — mógłby jeszcze nagrać.
+        val files = dir.listFiles() ?: return false
+        // Katalog bez ani jednego pliku to nieudane uzbrojenie: demon nie wstał, więc nie ma
+        // nawet logu. Takich pustych katalogów potrafi zostać kilkadziesiąt po testach i każde
+        // uruchomienie liczy je jako błędy importu.
+        if (files.isEmpty()) return nowMs - dir.lastModified() > 10L * 60L * 1000L
         if (!File(dir, "audio.stop").isFile) return false
-        val newest = dir.listFiles()?.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
+        val newest = files.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
         return nowMs - newest > 60L * 60L * 1000L
     }
 

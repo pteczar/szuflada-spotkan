@@ -64,6 +64,22 @@ class CaptureSourceTest {
     }
 
     @Test
+    fun `directory with no files at all is junk once it is ten minutes old`() {
+        // Nieudane uzbrojenie zostawia pusty katalog; po testach było ich pięćdziesiąt i każde
+        // uruchomienie raportowało je jako błędy importu.
+        val dir = tmp.newFolder("20261213_094653")
+        val old = System.currentTimeMillis() - 15L * 60 * 1000
+        dir.setLastModified(old)
+        assertEquals(true, CallImporter.isEmptySessionJunk(dir))
+    }
+
+    @Test
+    fun `directory with no files is left alone while it is fresh`() {
+        val dir = tmp.newFolder("20261213_101500")
+        assertEquals(false, CallImporter.isEmptySessionJunk(dir))
+    }
+
+    @Test
     fun `session with audio is never junk`() {
         val dir = tmp.newFolder("20261213_000200")
         File(dir, "audio.pcm").writeBytes(ByteArray(16))
