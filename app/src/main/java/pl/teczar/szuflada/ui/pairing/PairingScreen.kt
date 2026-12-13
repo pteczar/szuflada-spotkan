@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -112,10 +113,10 @@ fun PairingScreen(onBack: () -> Unit) {
                 onValueChange = { value ->
                     target = value.filter { it.isDigit() || it == '.' || it == ':' }.take(21)
                 },
-                label = { Text("Port albo adres z parowania") },
+                label = { Text("Port albo adres i port") },
                 placeholder = { Text("np. 37123 albo 192.168.100.138:37123") },
                 supportingText = {
-                    Text("Sam port wystarczy — adres telefonu biorę z sieci powyżej. Kropki wpisuj tylko, gdy podajesz cały adres.")
+                    Text("Najprościej sam port. Możesz też wkleić cały adres z okna parowania — rozdzielę go po dwukropku albo ostatniej kropce.")
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
@@ -130,24 +131,35 @@ fun PairingScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Komunikat musi być nad przyciskiem: pod nim chował się poza ekranem i wyglądało
+            // to tak, jakby przycisk nie reagował.
+            status?.let { text ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                    )
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PrimaryAction(
                     if (busy) "Paruję…" else "Paruj",
                     {
                         if (busy) return@PrimaryAction
-                        val raw = target.trim()
-                        val hostPart = if (raw.contains(':')) raw.substringBefore(':').trim() else ""
-                        val portPart = if (raw.contains(':')) raw.substringAfter(':').trim() else raw
-                        val portNumber = portPart.toIntOrNull()
-                        val host = hostPart.ifBlank { address ?: "" }
-                        if (portNumber == null || portNumber !in 1..65535) {
-                            status = "Podaj port z okna parowania (sam numer, np. 37123)."
+                        val parsed = parseTarget(target, address)
+                        if (parsed == null) {
+                            status = "Nie rozumiem „${target.trim()}”. Wpisz sam port " +
+                                "(np. 37123) albo cały adres z okna parowania " +
+                                "(192.168.100.138:37123 — dwukropek albo kropka, jak wygodniej)."
                             return@PrimaryAction
                         }
-                        if (host.isBlank()) {
-                            status = "Brak adresu Wi-Fi — wpisz adres w formacie 192.168.1.10:$portNumber."
-                            return@PrimaryAction
-                        }
+                        val (host, portNumber) = parsed
                         busy = true
                         status = "Łączę się z $host:$portNumber…"
                         scope.launch {
@@ -169,10 +181,6 @@ fun PairingScreen(onBack: () -> Unit) {
                 )
             }
 
-            status?.let { text ->
-                Text(text, style = MaterialTheme.typography.bodyLarge)
-            }
-
             MetaText(
                 "Jeśli parowanie się nie uda, sprawdź kolejność: najpierw otwórz okno parowania " +
                     "w Ustawieniach, potem przepisz kod i wróć tutaj. Kod jest ważny tylko dla " +
@@ -180,6 +188,29 @@ fun PairingScreen(onBack: () -> Unit) {
             )
         }
     }
+}
+
+/**
+ * Rozbiera to, co użytkownik wpisał, na adres i port.
+ *
+ * Okno parowania pokazuje `192.168.100.138:37577`, ale klawiatura numeryczna nie ma dwukropka,
+ * więc ludzie wpisują `192.168.100.138.37577` — dlatego separatorem może być dwukropek albo
+ * ostatnia kropka. Sam numer oznacza port, a adres bierzemy z sieci.
+ */
+internal fun parseTarget(raw: String, fallbackHost: String?): Pair<String, Int>? {
+    val text = raw.trim()
+    if (text.isEmpty()) return null
+    if (text.all { it.isDigit() }) {
+        val port = text.toIntOrNull() ?: return null
+        val host = fallbackHost ?: return null
+        return if (port in 1..65535) host to port else null
+    }
+    val separator = maxOf(text.lastIndexOf(':'), text.lastIndexOf('.'))
+    if (separator <= 0 || separator == text.lastIndex) return null
+    val host = text.substring(0, separator).trim().trimEnd('.', ':')
+    val port = text.substring(separator + 1).trim().toIntOrNull() ?: return null
+    if (host.isBlank() || port !in 1..65535) return null
+    return host to port
 }
 
 /** Adres IPv4 telefonu w sieci lokalnej — po nim adbd wystawia usługę parowania. */

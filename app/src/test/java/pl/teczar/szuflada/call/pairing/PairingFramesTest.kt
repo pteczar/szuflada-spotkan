@@ -3,6 +3,7 @@ package pl.teczar.szuflada.call.pairing
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import pl.teczar.szuflada.ui.pairing.parseTarget
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,6 +63,18 @@ class PairingFramesTest {
             refused = true
         }
         assertTrue(refused)
+    }
+
+    @Test
+    fun `target parses port alone or a whole address with either separator`() {
+        assertEquals(Pair("192.168.100.138", 37577), parseTarget("192.168.100.138:37577", "10.0.0.1") ?: error("null"))
+        assertEquals(Pair("192.168.100.138", 37577), parseTarget("192.168.100.138.37577", "10.0.0.1") ?: error("null"))
+        assertEquals(Pair("192.168.100.138", 37123), parseTarget("37123", "192.168.100.138") ?: error("null"))
+        assertEquals(Pair("10.0.0.5", 30001), parseTarget(" 10.0.0.5:30001 ", null) ?: error("null"))
+        assertNull(parseTarget("", "10.0.0.1"))
+        assertNull("kod to nie port", parseTarget("266133", "10.0.0.1"))
+        assertNull("bez adresu nie ma dokąd dzwonić", parseTarget("37123", null))
+        assertNull(parseTarget("192.168.100.138:", "10.0.0.1"))
     }
 
     @Test
