@@ -98,6 +98,10 @@ public final class CallDaemon {
 
         long startedAt = System.currentTimeMillis();
         long firstAudioAt = 0L;
+        // Rozmowa VoIP nie przechodzi przez `VOICE_CALL`, więc obok nagrywamy mikrofon — ale tylko
+        // wtedy, gdy inna aplikacja faktycznie go trzyma. Inaczej mikrofon byłby otwarty bez powodu.
+        VoipCapture voip = new VoipCapture(base + ".voip.pcm", bufSize);
+        voip.start();
         long bytes = 0;
         int peak = 0;
         byte[] buf = new byte[bufSize];
@@ -110,6 +114,9 @@ public final class CallDaemon {
                     + " bufFrames=" + record.getBufferSizeInFrames()
                     + (record.getActiveRecordingConfiguration() != null
                         ? " silenced=" + record.getActiveRecordingConfiguration().isClientSilenced() : ""));
+            String[] probe = otherCallRecorder();
+            System.out.println("VOIP other=" + (probe == null ? "none" : probe[0] + "/" + probe[1]));
+            System.out.println("VOIP micConcurrent=" + probeConcurrentMic(bufSize));
             long nextTick = System.currentTimeMillis() + 5000;
             int reads = 0;
             // Auto-stop: dopiero po usłyszanej rozmowie cisza oznacza jej koniec. Bez flagi
@@ -161,6 +168,8 @@ public final class CallDaemon {
                     if (out != null) out.flush();
                     System.out.println("TICK bytes=" + bytes + " ms=" + (bytes / (SAMPLE_RATE * 2L) * 1000L)
                             + " peak=" + peak + " window=" + windowPeak + " at=" + now());
+                    String[] others = otherCallRecorder();
+                    if (others != null) System.out.println("VOIP other=" + others[0] + "/" + others[1]);
                     long nowMs = System.currentTimeMillis();
                     if (windowPeak >= CallSilenceRule.PEAK_THRESHOLD) {
                         sawAudio = true;
@@ -169,6 +178,15 @@ public final class CallDaemon {
                         silentSince = nowMs;
                     }
                     windowPeak = 0;
+                    boolean voipOver = voip.sawCall && voip.goneForMs() > 15_000L;
+                    if (voipOver) {
+                        // Cisza nie zadziała przy mikrofonie: szum pokoju nie milknie. Końcem
+                        // rozmowy VoIP jest moment, w którym druga aplikacja puszcza mikrofon.
+                        System.out.println("AUTO_STOP reason=voip goneMs=" + voip.goneForMs()
+                                + " voipBytes=" + voip.bytes + " at=" + now());
+                        new FileOutputStream(stop).close();
+                        break;
+                    }
                     if (CallSilenceRule.isCallOver(sawAudio, silentSince == 0L ? 0L : nowMs - silentSince)) {
                         System.out.println("AUTO_STOP silenceMs=" + (nowMs - silentSince) + " at=" + now());
                         new FileOutputStream(stop).close();
@@ -190,11 +208,12 @@ public final class CallDaemon {
             record.release();
         }
 
+        voip.stopAndClose();
         long endedAt = System.currentTimeMillis();
         int written = new File(pcmPath).isFile() ? wrapWav(pcmPath, base + ".wav") : 0;
-        writeSidecar(base + ".json", startedAt, endedAt, bytes, peak, written);
-        System.out.println("DONE bytes=" + bytes + " wav=" + written
-                + " wall_ms=" + (endedAt - startedAt));
+        writeSidecar(base + ".json", startedAt, endedAt, bytes, peak, written, voip.bytes, voip.peak);
+        System.out.println("DONE bytes=" + bytes + " wav=" + written + " voipBytes=" + voip.bytes
+                + " voipPeak=" + voip.peak + " wall_ms=" + (endedAt - startedAt));
     }
 
     /** Build a recorder with a shell-attributed context; without it Android 12 delivers silence. */
@@ -402,10 +421,12 @@ public final class CallDaemon {
         }
     }
 
-    private static void writeSidecar(String path, long start, long end, long bytes, int peak, int wavBytes) {
+    private static void writeSidecar(String path, long start, long end, long bytes, int peak, int wavBytes,
+                                     long voipBytes, int voipPeak) {
         String json = "{\"sampleRate\":" + SAMPLE_RATE + ",\"channels\":" + CHANNELS
                 + ",\"bits\":" + BITS + ",\"startedAt\":" + start + ",\"endedAt\":" + end
                 + ",\"pcmBytes\":" + bytes + ",\"wavBytes\":" + wavBytes + ",\"peak\":" + peak
+                + ",\"voipPcmBytes\":" + voipBytes + ",\"voipPeak\":" + voipPeak
                 + ",\"device\":\"" + android.os.Build.MODEL + "\",\"sdk\":" + android.os.Build.VERSION.SDK_INT
                 + "}";
         try (FileOutputStream out = new FileOutputStream(path)) {
@@ -425,6 +446,212 @@ public final class CallDaemon {
     private static void writeShortLE(RandomAccessFile f, int v) throws IOException {
         f.write(v & 0xFF);
         f.write((v >> 8) & 0xFF);
+    }
+
+    /**
+     * Mikrofon na czas rozmowy VoIP. Plik `voip.pcm` powstaje tylko wtedy, gdy obca aplikacja
+     * (WhatsApp, Telegram) trzyma mikrofon, i zamyka się, gdy go puści — bez tego nagranie
+     * rosłoby przez cały dzień, a koniec rozmowy nie miałby żadnego znacznika.
+     */
+    static final class VoipCapture extends Thread {
+        private final String path;
+        private final int bufSize;
+        private volatile boolean running = true;
+        volatile boolean sawCall = false;
+        volatile long bytes = 0L;
+        volatile int peak = 0;
+        private volatile long goneAt = 0L;
+        private AudioRecord record;
+        private OutputStream out;
+
+        VoipCapture(String path, int bufSize) {
+            super("szuflada-voip");
+            this.path = path;
+            this.bufSize = bufSize;
+            setDaemon(true);
+        }
+
+        long goneForMs() {
+            long g = goneAt;
+            return g == 0L ? 0L : System.currentTimeMillis() - g;
+        }
+
+        void stopAndClose() {
+            running = false;
+            try {
+                join(3000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            close();
+        }
+
+        private void close() {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (IOException ignored) {
+                }
+                out = null;
+            }
+            if (record != null) {
+                try {
+                    record.stop();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    record.release();
+                } catch (Throwable ignored) {
+                }
+                record = null;
+            }
+        }
+
+        @Override
+        public void run() {
+            byte[] buf = new byte[bufSize];
+            while (running) {
+                String[] other = otherCallRecorder();
+                if (other == null) {
+                    if (out != null) {
+                        close();
+                        System.out.println("VOIP end bytes=" + bytes + " peak=" + peak + " at=" + now());
+                    }
+                    if (sawCall && goneAt == 0L) goneAt = System.currentTimeMillis();
+                    try {
+                        Thread.sleep(3000);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                    continue;
+                }
+                if (!sawCall) System.out.println("VOIP start other=" + other[0] + "/" + other[1] + " at=" + now());
+                sawCall = true;
+                goneAt = 0L;
+                if (out == null) {
+                    try {
+                        record = buildRecorder(android.media.MediaRecorder.AudioSource.MIC, bufSize);
+                        if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+                            System.out.println("VOIP mic state=" + record.getState());
+                            close();
+                            Thread.sleep(3000);
+                            continue;
+                        }
+                        out = new FileOutputStream(path);
+                        record.startRecording();
+                        System.out.println("VOIP mic open at=" + now());
+                    } catch (Throwable t) {
+                        System.out.println("VOIP mic fail " + t);
+                        close();
+                        try {
+                            Thread.sleep(3000);
+                        } catch (InterruptedException e) {
+                            break;
+                        }
+                        continue;
+                    }
+                }
+                long until = System.currentTimeMillis() + 2000L;
+                while (running && System.currentTimeMillis() < until) {
+                    int read;
+                    try {
+                        read = record.read(buf, 0, buf.length, AudioRecord.READ_BLOCKING);
+                    } catch (Throwable t) {
+                        System.out.println("VOIP read fail " + t);
+                        break;
+                    }
+                    if (read <= 0) continue;
+                    try {
+                        out.write(buf, 0, read);
+                    } catch (IOException e) {
+                        System.out.println("VOIP write fail " + e);
+                        close();
+                        break;
+                    }
+                    bytes += read;
+                    for (int i = 0; i + 1 < read; i += 2) {
+                        int v = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
+                        int a = Math.abs(v);
+                        if (a > peak) peak = a;
+                    }
+                }
+            }
+            close();
+        }
+    }
+
+    /**
+     * Kto jeszcze trzyma mikrofon. `dumpsys audio` pokazuje aktywne nagrywacze z pakietem i źródłem,
+     * a proces demona ma uprawnienia powłoki, więc może to czytać bez pytania użytkownika.
+     * Dla rozmów VoIP to jedyny sygnał „rozmowa trwa”: `VOICE_CALL` przy WhatsAppie milczy.
+     */
+    static String[] otherCallRecorder() {
+        Process p = null;
+        try {
+            p = Runtime.getRuntime().exec(new String[]{"sh", "-c", "dumpsys audio 2>/dev/null"});
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+            String line;
+            boolean active = false;
+            String[] found = null;
+            while ((line = r.readLine()) != null) {
+                String t = line.trim();
+                if (t.startsWith("riid ")) {
+                    active = t.contains("active? true");
+                    continue;
+                }
+                if (!active || !t.contains("source client=")) continue;
+                int a = t.indexOf("source client=") + "source client=".length();
+                int b = t.indexOf(',', a);
+                String src = b > a ? t.substring(a, b) : "?";
+                int c = t.indexOf("pack:");
+                if (c < 0) continue;
+                int d = t.indexOf(' ', c);
+                String pkg = d > c ? t.substring(c + 5, d) : t.substring(c + 5);
+                if (!"com.android.shell".equals(pkg)) {
+                    found = new String[]{pkg, src};
+                }
+            }
+            p.waitFor();
+            return found;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (p != null) {
+                try {
+                    p.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    /** Czy da się jednocześnie nagrywać mikrofon, gdy trwa `VOICE_CALL`. */
+    static String probeConcurrentMic(int bufSize) {
+        AudioRecord mic = null;
+        try {
+            mic = buildRecorder(android.media.MediaRecorder.AudioSource.MIC, bufSize);
+            if (mic.getState() != AudioRecord.STATE_INITIALIZED) return "state=" + mic.getState();
+            mic.startRecording();
+            byte[] b = new byte[Math.min(bufSize, 9600)];
+            int read = mic.read(b, 0, b.length, AudioRecord.READ_BLOCKING);
+            int peak = 0;
+            for (int i = 0; i + 1 < read; i += 2) {
+                int v = (short) ((b[i] & 0xFF) | (b[i + 1] << 8));
+                int a = Math.abs(v);
+                if (a > peak) peak = a;
+            }
+            mic.stop();
+            return "ok read=" + read + " peak=" + peak;
+        } catch (Throwable t) {
+            return "fail " + t;
+        } finally {
+            if (mic != null) {
+                try {
+                    mic.release();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 
     private static String now() {

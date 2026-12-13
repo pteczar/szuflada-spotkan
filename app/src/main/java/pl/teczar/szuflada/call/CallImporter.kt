@@ -118,7 +118,10 @@ internal object CallImporter {
     private suspend fun importSession(context: Context, dir: File): SessionResult {
         val pcm = File(dir, "audio.pcm").takeIf { it.isFile && it.length() > 0L }
         val wav = File(dir, "audio.wav").takeIf { it.isFile && it.length() > 0L }
-        val source = pcm ?: wav ?: run {
+        // Rozmowa VoIP nie idzie przez `VOICE_CALL`, więc jej treść jest w `voip.pcm` — i to ono
+        // jest wtedy rozmową, a nie puste nagranie telefoniczne.
+        val voipPcm = File(dir, "voip.pcm").takeIf { it.isFile && it.length() > 0L }
+        val source = listOfNotNull(voipPcm, pcm, wav).maxByOrNull { it.length() } ?: run {
             // Katalog bez audio to pozostałość po nieudanym uzbrojeniu — po godzinie nie ma czego
             // ratować, a bez sprzątania każdy raport importu kończy się licznikiem błędów.
             if (isEmptySessionJunk(dir)) {
@@ -129,7 +132,12 @@ internal object CallImporter {
         }
         val sidecar = readSidecar(File(dir, "call.json"))
         // Demon zapisuje SOURCE <numer> przy starcie; to jedyny ślad, czy nagranie ma obie strony.
-        val captureSource = readCaptureSource(File(dir, "daemon.log"))
+        val captureSource = if (source == voipPcm) {
+            // Nagranie z mikrofonu ma z definicji jedną stronę — chip w bibliotece musi to mówić.
+            android.media.MediaRecorder.AudioSource.MIC
+        } else {
+            readCaptureSource(File(dir, "daemon.log"))
+        }
 
         val meetingId = meetingIdFor(dir.name)
         val db = ServiceLocator.db
@@ -316,6 +324,7 @@ internal object CallImporter {
      */
     internal fun isEmptySessionJunk(dir: File, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (File(dir, "audio.pcm").isFile || File(dir, "audio.wav").isFile) return false
+        if (File(dir, "voip.pcm").isFile) return false
         // Bez znacznika stopu nie wiemy, czy sesja się skończyła: uzbrojony demon trzyma katalog
         // otwarty, a plik audio powstaje dopiero przy pierwszym dźwięku — mógłby jeszcze nagrać.
         if (!File(dir, "audio.stop").isFile) return false
