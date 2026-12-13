@@ -103,6 +103,11 @@
             android:name=".rec.RecordingStopReceiver"
             android:exported="false" />
 
+        <!-- Kod parowania wpisany w powiadomieniu; paruje w tle, bez wychodzenia z Ustawień. -->
+        <receiver
+            android:name=".call.pairing.PairingCodeReceiver"
+            android:exported="false" />
+
         <!-- Akcja Stop z trwałego powiadomienia o nagrywaniu. -->
         <receiver
             android:name=".call.CallStopReceiver"

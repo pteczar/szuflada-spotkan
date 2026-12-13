@@ -41,11 +41,11 @@ import pl.teczar.szuflada.call.CallKeys
 import pl.teczar.szuflada.call.LocalAdb
 import pl.teczar.szuflada.call.pairing.PairingClient
 import pl.teczar.szuflada.call.pairing.PairingDiscovery
+import pl.teczar.szuflada.call.pairing.PairingNotifier
+import pl.teczar.szuflada.call.pairing.localPairingAddress
 import pl.teczar.szuflada.ui.components.MetaText
 import pl.teczar.szuflada.ui.components.PrimaryAction
 import pl.teczar.szuflada.ui.components.SecondaryAction
-import java.net.Inet4Address
-import java.net.NetworkInterface
 
 /**
  * Parowanie z telefonem bez komputera — ekran testowy i docelowy.
@@ -66,7 +66,7 @@ fun PairingScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    val address = remember { localAddress() }
+    val address = remember { localPairingAddress() }
 
     // Okno parowania ogłasza się w sieci tylko wtedy, gdy jest otwarte — dlatego szukamy od razu
     // po wejściu i na żądanie, a nie w tle przez cały czas.
@@ -116,7 +116,23 @@ fun PairingScreen(onBack: () -> Unit) {
                     "klucz do zaufanych — potem wszystko działa bez komputera."
             )
 
-            Text("Jak sparować", style = MaterialTheme.typography.titleMedium)
+            Text("Najprościej: kod w powiadomieniu", style = MaterialTheme.typography.titleMedium)
+            MetaText(
+                "Okno parowania zamyka się, gdy wychodzisz z Ustawień, a wtedy kod przestaje działać. " +
+                    "Dlatego kod wpisuje się w belce powiadomień — Ustawienia zostają otwarte pod nią. " +
+                    "Dotknij przycisku, wróć do Ustawień, otwórz „Paruj urządzenie z kodem”, rozwiń " +
+                    "belkę, wpisz kod i dotknij „Paruj”."
+            )
+            PrimaryAction(
+                "Pokaż powiadomienie z polem na kod",
+                {
+                    PairingNotifier.prompt(context)
+                    status = "Powiadomienie jest w belce. Otwórz okno parowania w Ustawieniach, " +
+                        "rozwiń belkę i wpisz kod."
+                }
+            )
+
+            Text("Albo ręcznie", style = MaterialTheme.typography.titleMedium)
             MetaText(
                 "1. Ustawienia → Opcje programisty → Debugowanie bezprzewodowe → „Paruj urządzenie z kodem”.\n" +
                     "2. Przepisz tutaj port i sześciocyfrowy kod. Okno w Ustawieniach zamyka się przy " +
@@ -239,14 +255,3 @@ internal fun parseTarget(raw: String, fallbackHost: String?): Pair<String, Int>?
     if (host.isBlank() || port !in 1..65535) return null
     return host to port
 }
-
-/** Adres IPv4 telefonu w sieci lokalnej — po nim adbd wystawia usługę parowania. */
-private fun localAddress(): String? = runCatching {
-    NetworkInterface.getNetworkInterfaces()
-        .toList()
-        .filter { it.isUp && !it.isLoopback }
-        .flatMap { it.inetAddresses.toList() }
-        .filterIsInstance<Inet4Address>()
-        .firstOrNull { it.isSiteLocalAddress }
-        ?.hostAddress
-}.getOrNull()
