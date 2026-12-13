@@ -451,6 +451,7 @@ fun noticeFor(text: String): Notice {
                 Notice("Nie udało się usunąć", NoticeTone.DANGER)
             else Notice("Usunięto do kosza", NoticeTone.DANGER)
         lower.contains("nie udało") || lower.contains("błąd") || lower.contains("odmów") ||
+            lower.contains("nie przyjmuje") || lower.contains("odrzucił") ||
             lower.contains("brak") || lower.contains("nie można") -> Notice("Uwaga", NoticeTone.WARN)
         lower.contains("wgran") || lower.contains("wysł") || lower.contains("zapis") ->
             Notice("Wysłano", NoticeTone.INFO)

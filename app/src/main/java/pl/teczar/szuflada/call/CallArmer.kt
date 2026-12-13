@@ -107,7 +107,10 @@ object CallArmer {
             Result.Failed(e.message ?: "Nie udało się połączyć z debugowaniem telefonu.")
         } catch (e: Throwable) {
             Log.e("Szuflada", "CALL arm: nie udało się uzbroić", e)
-            Result.Failed(e.message ?: "Nieznany błąd uzbrajania.")
+            // Błąd TLS potrafi wyskoczyć dopiero na pierwszej komendzie po handshake („Read error:
+            // ssl=…”), czyli poza connectWireless — wtedy bez tego mapowania użytkownik widzi
+            // „Broken pipe” zamiast informacji, że telefon nie zna klucza aplikacji.
+            Result.Failed(adb.describeWirelessFailure(e))
         } finally {
             runCatching { adb.close() }
         }
