@@ -33,6 +33,20 @@ public final class CallDaemon {
 
     private static final int SAMPLE_RATE = 48000;
     private static final int CHANNELS = 1;
+
+    /**
+     * Nagrywanie rozmów z komunikatorów (WhatsApp i podobne) — wyłączone 13.12.2026.
+     *
+     * Android 12 nie udostępnia dźwięku rozmowy VoIP: `VOICE_CALL` i `REMOTE_SUBMIX` dają czyste
+     * zera, a mikrofon łapie tylko pokój. W pliku zostawał sygnał połączenia i szum, więc wpis
+     * w bibliotece obiecywał rozmowę, której w nim nie było. Pomiar i źródła:
+     * docs/research/voip-call-capture.md.
+     *
+     * Włączyć, gdy telefon dostanie Androida 14+ (albo roota): powłoka ma wtedy
+     * `CAPTURE_VOICE_COMMUNICATION_OUTPUT` i trzeba dodać miks `AudioPolicy` z dźwiękiem
+     * rozmowy, zmieszany z mikrofonem.
+     */
+    private static final boolean VOIP_CAPTURE = false;
     private static final int BITS = 16;
 
     private static volatile boolean running = true;
@@ -41,6 +55,13 @@ public final class CallDaemon {
         if (args.length < 1) {
             System.out.println("USAGE: CallDaemon <session-directory> [call|mic]");
             System.exit(2);
+        }
+        // Tryb diagnostyczny: otwiera kilka źródeł nagrywania naraz i mówi, w którym faktycznie
+        // jest rozmowa. Potrzebny, bo przy rozmowie WhatsApp nagranie z mikrofonu zawierało tylko
+        // sygnał połączenia, a system wycisza mikrofon aplikacjom postronnym (13.12).
+        if (args.length >= 3 && "probe".equals(args[1])) {
+            probe(args[0], Integer.parseInt(args[2]), args.length > 3 ? Integer.parseInt(args[3]) : 15);
+            return;
         }
         // Sesja = katalog; nazwy plików są stałe, bo aplikacja czyta je bez zgadywania.
         // Shell nie wejdzie do prywatnego katalogu aplikacji, więc to leży na pamięci współdzielonej.
@@ -259,6 +280,78 @@ public final class CallDaemon {
     }
 
     /** Build a recorder with a shell-attributed context; without it Android 12 delivers silence. */
+    /**
+     * Nagrywa jednym źródłem przez kilka sekund i raportuje poziom — diagnoza, które źródło
+     * w ogóle przenosi rozmowę WhatsApp. Źródła nie otwieramy równolegle, bo system pozwala
+     * tylko jednej aplikacji na mikrofon; chodzi o to, by zmierzyć każde osobno w tej samej rozmowie.
+     */
+    private static void probe(String dirPath, int source, int seconds) {
+        File dir = new File(dirPath);
+        dir.mkdirs();
+        File outFile = new File(dir, "probe_" + source + ".pcm");
+        AudioRecord rec = null;
+        FileOutputStream out = null;
+        long peak = 0L;
+        long sumSq = 0L;
+        long samples = 0L;
+        int silentSec = 0;
+        try {
+            rec = buildRecorder(source, 3840 * 4);
+            System.out.println("PROBE source=" + source + " state=" + rec.getState());
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) return;
+            out = new FileOutputStream(outFile);
+            rec.startRecording();
+            byte[] buf = new byte[9600];
+            long end = System.currentTimeMillis() + seconds * 1000L;
+            long secEnd = System.currentTimeMillis() + 1000L;
+            long secPeak = 0L;
+            long secBytes = 0L;
+            while (System.currentTimeMillis() < end) {
+                int read = rec.read(buf, 0, buf.length, AudioRecord.READ_BLOCKING);
+                if (read <= 0) continue;
+                out.write(buf, 0, read);
+                secBytes += read;
+                for (int i = 0; i + 1 < read; i += 2) {
+                    short v = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
+                    int a = Math.abs(v);
+                    if (a > peak) peak = a;
+                    if (a > secPeak) secPeak = a;
+                    sumSq += (long) v * v;
+                    samples++;
+                }
+                if (System.currentTimeMillis() >= secEnd) {
+                    System.out.println("PROBE sec src=" + source + " peakSec=" + secPeak + " bytes=" + secBytes);
+                    if (secPeak < 200) silentSec++;
+                    secPeak = 0L;
+                    secBytes = 0L;
+                    secEnd += 1000L;
+                }
+            }
+            double rms = samples > 0 ? Math.sqrt((double) sumSq / samples) : 0;
+            System.out.println("PROBE DONE source=" + source + " bytes=" + outFile.length()
+                    + " peak=" + peak + " rms=" + Math.round(rms) + " silentSec=" + silentSec);
+        } catch (Throwable t) {
+            System.out.println("PROBE error source=" + source + " " + t);
+        } finally {
+            if (rec != null) {
+                try {
+                    rec.stop();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    rec.release();
+                } catch (Throwable ignored) {
+                }
+            }
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     private static AudioRecord buildRecorder(int source, int bufSize) throws Exception {
         AudioFormat format = new AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -611,6 +704,17 @@ public final class CallDaemon {
                 if (!sawCall) System.out.println("VOIP start other=" + label + " at=" + now());
                 sawCall = true;
                 goneAt = 0L;
+                if (!VOIP_CAPTURE) {
+                    // Nagrywanie rozmów z komunikatorów jest wyłączone (13.12): Android 12 nie
+                    // udostępnia dźwięku rozmowy VoIP, więc plik zawierał tylko sygnał i szum.
+                    // Wykrywanie zostaje, bo po nim wiemy, kiedy zakończyć sesję.
+                    try {
+                        Thread.sleep(1000);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                    continue;
+                }
                 if (out == null) {
                     try {
                         record = buildRecorder(android.media.MediaRecorder.AudioSource.MIC, bufSize);

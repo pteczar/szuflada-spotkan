@@ -330,10 +330,7 @@ fun MeetingScreen(
                 if (meeting.kind == pl.teczar.szuflada.data.MeetingKind.CALL.name) {
                     val source = meeting.captureSource
                     if (source != null && source != android.media.MediaRecorder.AudioSource.VOICE_CALL) {
-                        StatusChip(
-                            if (meeting.voip) "Nagranie z komunikatora" else "Jedna strona — z mikrofonu",
-                            ChipTone.WARN
-                        )
+                        StatusChip("Jedna strona — z mikrofonu", ChipTone.WARN)
                         Spacer(Modifier.height(8.dp))
                     }
                 }

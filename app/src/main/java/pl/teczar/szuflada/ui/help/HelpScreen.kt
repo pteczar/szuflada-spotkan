@@ -71,11 +71,10 @@ private val SECTIONS = listOf(
             "strony, a nagranie zamknie się 25 sekund po jej zakończeniu. Prawa połowa przycisku " +
             "gaśnie i podpisuje się „nagrywa się sama”, a nad listą pojawia się pasek „Nasłuch " +
             "od HH:MM” z przyciskiem „Zatrzymaj”. Jeśli telefon zna rozmówcę, wpis dostanie jego " +
-            "nazwę albo numer — inaczej zostaje „Rozmowa · HH:MM”. Rozmowy przez internet " +
-            "(WhatsApp, Telegram) nagrywają się tylko z mikrofonu, czyli słychać Ciebie — wiersz " +
-            "dostanie wtedy oznaczenie „Nagranie z komunikatora”. WhatsApp nie zapisuje rozmów w rejestrze " +
-            "telefonu, więc taki wpis nie dostanie nazwy sam — zobaczysz chip „Nadaj nazwę”. " +
-            "Dotknij wpisu i wybierz „Zmień temat”, żeby go podpisać."
+            "nazwę albo numer — inaczej zostaje „Rozmowa · HH:MM”. Rozmów przez internet " +
+            "(WhatsApp, Telegram) ta wersja nie nagrywa: Android 12 nie udostępnia aplikacjom " +
+            "dźwięku rozmowy VoIP, więc w pliku byłby tylko sygnał połączenia i szum. Zamiast " +
+            "tego widać tylko „Nasłuch” i zwykłe rozmowy telefoniczne."
     ),
     HelpSection(
         "Transkrypt i pliki TXT",
@@ -94,9 +93,9 @@ private val SECTIONS = listOf(
     HelpSection(
         "Oznaczenia na liście",
         "Fala przy wierszu to spotkanie, słuchawka to rozmowa. „Na Dysku” — plik jest w chmurze. " +
-            "„Nie nagrano” — plik jest pusty (rozmowa nie trwała). „Nagranie z komunikatora” — " +
-            "słychać tylko Ciebie. „Nagranie przerwane” — nagranie urwało się, ale zapisana część " +
-            "jest odtwarzalna. „Wznów od HH:MM” — miejsce, w którym przerwałeś odsłuch."
+            "„Nie nagrano” — plik jest pusty (rozmowa nie trwała). „Nagranie przerwane” — " +
+            "nagranie urwało się, ale zapisana część jest odtwarzalna. „Wznów od HH:MM” — " +
+            "miejsce, w którym przerwałeś odsłuch."
     )
 )
 

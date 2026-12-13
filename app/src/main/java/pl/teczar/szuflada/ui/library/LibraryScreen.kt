@@ -560,9 +560,10 @@ private fun MeetingRowItem(
                 val source = row.meeting.captureSource
                 // Komunikator nagrywa sam mikrofon, ale to inna sytuacja niż rozmowa telefoniczna
                 // z jedną stroną — użytkownik ma wiedzieć, skąd jest nagranie.
-                if (isCall && row.meeting.voip) {
-                    StatusChip("Nagranie z komunikatora", ChipTone.WARN)
-                } else if (isCall && source != null &&
+                // Od 13.12 rozmów z komunikatorów nie nagrywamy w ogóle: Android 12 nie udostępnia
+                // dźwięku VoIP (docs/research/voip-call-capture.md). Stare wpisy pokazują się jak
+                // każde nagranie z mikrofonu — bez obietnicy, że jest tam rozmowa.
+                if (isCall && source != null &&
                     source != android.media.MediaRecorder.AudioSource.VOICE_CALL
                 ) {
                     StatusChip("Jedna strona — z mikrofonu", ChipTone.WARN)
