@@ -234,6 +234,12 @@ object CallArmer {
         context.getSharedPreferences("calls", Context.MODE_PRIVATE)
 
     private fun appKeyDir(context: Context): File {
+        // Most ratunkowy: jeśli w katalogu zewnętrznym aplikacji leży klucz (wgrany z komputera
+        // przez adb), używamy jego. Telefon na tym telefonie nie pokazuje już okna zgody dla
+        // nowego klucza przez Wi-Fi, a klucz komputera jest zatwierdzony. To obejście do czasu
+        // parowania kodem — usunąć razem z ekranem parowania.
+        val bridged = File(context.getExternalFilesDir(null), "adb/id_rsa.pk8")
+        if (bridged.isFile && bridged.length() > 0L) return bridged.parentFile!!
         val dir = File(context.filesDir, "adb")
         dir.mkdirs()
         return dir
