@@ -66,6 +66,8 @@ sealed interface Screen {
         val highlightQuery: String? = null
     ) : Screen
     data object Settings : Screen
+    /** Instrukcja obsługi: uzbrajanie rozmów, transkrypty, Dysk, oznaczenia. */
+    data object Help : Screen
     /** Przeglądarka folderów Dysku; `forNotes` wybiera folder eksportu notatek, nie bibliotekę. */
     data class FolderBrowser(val forNotes: Boolean = false) : Screen
     data object Recording : Screen
@@ -433,6 +435,9 @@ private fun AppRoot(
     // Stan uzbrojenia zmienia się poza interfejsem (demon, restarty) — odświeżamy go co 3 s,
     // bo statystyka pliku jest tania, a ikona nie może kłamać.
     var callArmed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var callArmedSince by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<String?>(null)
+    }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var cleared = false
         while (true) {
@@ -446,6 +451,7 @@ private fun AppRoot(
                 cleared = true
             }
             if (armed) cleared = false
+            callArmedSince = if (armed) pl.teczar.szuflada.call.CallArmer.armedSinceLabel(activity) else null
             callArmed = armed
             kotlinx.coroutines.delay(3_000)
         }
@@ -472,13 +478,15 @@ private fun AppRoot(
                     )
                 },
                 onOpenSettings = { onNavigate(Screen.Settings) },
+                onOpenHelp = { onNavigate(Screen.Help) },
                 onOpenTrash = { onNavigate(Screen.Trash) },
                 onAssignTxt = onOpenAssignTxt,
                 onStartRecording = onRequestMic,
                 onStopRecording = onRecordStop,
                 onOpenRecording = { onNavigate(Screen.Recording) },
                 onArmCall = onArmCall,
-                callArmed = callArmed
+                callArmed = callArmed,
+                callArmedSince = callArmedSince
             )
         }
         is Screen.AttachPdf -> {
@@ -530,9 +538,13 @@ private fun AppRoot(
                 onThemeMode = onThemeMode,
                 onBack = { onNavigate(Screen.Library) },
                 onOpenFolders = { onNavigate(Screen.FolderBrowser(forNotes = false)) },
-                onPickNotesFolder = { onNavigate(Screen.FolderBrowser(forNotes = true)) }
+                onPickNotesFolder = { onNavigate(Screen.FolderBrowser(forNotes = true)) },
+                onOpenHelp = { onNavigate(Screen.Help) }
             )
         }
+        Screen.Help -> pl.teczar.szuflada.ui.help.HelpScreen(
+            onBack = { onNavigate(Screen.Library) }
+        )
         Screen.Trash -> pl.teczar.szuflada.ui.library.TrashScreen(
             onBack = { onNavigate(Screen.Library) },
             onRestored = { onNavigate(Screen.Library) }

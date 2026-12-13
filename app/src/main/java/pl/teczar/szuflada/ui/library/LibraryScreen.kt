@@ -27,11 +27,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,7 +98,9 @@ fun LibraryScreen(
     onOpenTrash: () -> Unit = {},
     onAssignTxt: () -> Unit = {},
     onArmCall: (() -> Unit)? = null,
+    onOpenHelp: () -> Unit = {},
     callArmed: Boolean = false,
+    callArmedSince: String? = null,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onOpenRecording: () -> Unit,
@@ -104,6 +110,7 @@ fun LibraryScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val syncing by vm.syncing.collectAsStateWithLifecycle()
     var showDate by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
     // Filtr treści jedzie do karty razem ze spotkaniem: bez tego otwarcie z listy
     // pokazywało transkrypt od góry, bez śladu szukanej frazy (A13).
     val contentQuery = if (state.filters.mode == SearchMode.CONTENT) {
@@ -136,6 +143,7 @@ fun LibraryScreen(
                     // do ~420 dp i jest wyśrodkowana, a na telefonie wypełnia dostępne miejsce.
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         RecordAction(
+                            label = "Nagraj spotkanie",
                             onClick = onStartRecording,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -161,12 +169,6 @@ fun LibraryScreen(
                             Icon(Icons.Filled.Refresh, contentDescription = "Odśwież bibliotekę")
                         }
                     }
-                    IconButton(onClick = onAssignTxt) {
-                        Icon(
-                            Icons.Filled.DriveFileMove,
-                            contentDescription = "Przypisz transkrypt TXT z Dysku"
-                        )
-                    }
                     // Uzbrajanie rozmów tylko tam, gdzie da się dzwonić: na czytniku nie ma
                     // modem, więc przycisk byłby martwy.
                     if (onArmCall != null &&
@@ -178,8 +180,7 @@ fun LibraryScreen(
                         IconButton(onClick = onArmCall) {
                             Icon(
                                 painter = androidx.compose.ui.res.painterResource(
-                                    if (callArmed) pl.teczar.szuflada.R.drawable.ic_wave
-                                    else pl.teczar.szuflada.R.drawable.ic_call
+                                    pl.teczar.szuflada.R.drawable.ic_call
                                 ),
                                 contentDescription = if (callArmed) "Zatrzymaj nagrywanie rozmów"
                                 else "Nagraj rozmowę",
@@ -188,14 +189,30 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    IconButton(onClick = onOpenTrash) {
-                        Icon(
-                            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_delete),
-                            contentDescription = "Usunięte z urządzenia — pliki na Dysku"
-                        )
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Ustawienia i Dysk Google")
+                    // Pięć ikon w pasku przestawało być dotykalne przy czcionce 1,3x, a trzy z nich
+                    // (TXT, kosz, pomoc) są rzadkie — dlatego mieszkają w jednym menu.
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Więcej")
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Przypisz transkrypt TXT") },
+                                onClick = { showMenu = false; onAssignTxt() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Usunięte z urządzenia") },
+                                onClick = { showMenu = false; onOpenTrash() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Pomoc") },
+                                onClick = { showMenu = false; onOpenHelp() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Ustawienia i Dysk Google") },
+                                onClick = { showMenu = false; onOpenSettings() }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = SzufladaColors.Surface)
@@ -205,6 +222,11 @@ fun LibraryScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (recording.active) {
                 RecordingBanner(recording, onOpenRecording, onStopRecording)
+            }
+            // Stan nasłuchu musi być widoczny w aplikacji, nie tylko na pasku systemowym:
+            // po dotknięciu słuchawki nie było tu żadnego potwierdzenia, że uzbrojenie działa.
+            if (callArmed && onArmCall != null) {
+                ArmedCallBanner(since = callArmedSince, onStop = onArmCall)
             }
             FilterBar(
                 filters = state.filters,
@@ -275,7 +297,8 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { vm.closeActions() },
             title = { Text(if (target.current.isBlank()) "Bez tematu" else target.current) },
-            text = { MetaText("Co zrobić z tym spotkaniem?") },
+            // „nagranie”, nie „spotkanie”: na liście leżą oba rodzaje, a rozmowa nie jest spotkaniem.
+            text = { MetaText("Co zrobić z tym nagraniem?") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.closeActions()
@@ -293,7 +316,7 @@ fun LibraryScreen(
         var alsoDrive by remember(target.meetingId) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { vm.cancelDelete() },
-            title = { Text("Usunąć spotkanie?") },
+            title = { Text("Usunąć nagranie?") },
             text = {
                 Column {
                     MetaText(
@@ -306,7 +329,7 @@ fun LibraryScreen(
                         Text("Usuń także pliki z Dysku (do kosza)")
                     }
                     Spacer(Modifier.height(8.dp))
-                    MetaText("Usuniętego spotkania nie przywróci odświeżenie biblioteki.")
+                    MetaText("Usuniętego nagrania nie przywróci odświeżenie biblioteki.")
                 }
             },
             confirmButton = {
@@ -467,11 +490,14 @@ private fun MeetingRowItem(
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.Top
     ) {
-        // Fala dźwięku w kolorze atramentu: wiersz czyta się jak nagranie mowy, a nie jak
-        // akapit tekstu. Ikona stoi w osobnej kolumnie, więc tytuł, data i chipy mają
-        // wspólną lewą krawędź (wcześniej ikona wcinała tylko tytuł).
+        // Ikona mówi, co to za nagranie, zanim oko przeczyta chipy: fala = spotkanie,
+        // słuchawka = rozmowa. Na e-inku kształt jest jedynym sygnałem, który nie blaknie.
+        val rowIsCall = row.meeting.kind == pl.teczar.szuflada.data.MeetingKind.CALL.name
         Icon(
-            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_wave),
+            painter = androidx.compose.ui.res.painterResource(
+                if (rowIsCall) pl.teczar.szuflada.R.drawable.ic_call
+                else pl.teczar.szuflada.R.drawable.ic_wave
+            ),
             contentDescription = null,
             // 1 dp od góry: ikona siedzi w osi pierwszej linii tytułu, nie pod nią.
             modifier = Modifier.padding(top = 1.dp).size(22.dp),
@@ -502,14 +528,7 @@ private fun MeetingRowItem(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val isCall = row.meeting.kind == pl.teczar.szuflada.data.MeetingKind.CALL.name
-                if (isCall) {
-                    StatusChip(
-                        "Rozmowa",
-                        ChipTone.NEUTRAL,
-                        icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_call)
-                    )
-                }
+                val isCall = rowIsCall
                 // Nagranie z mikrofonu zamiast strumienia rozmowy ma tylko jedną stronę.
                 // Interfejs musi to powiedzieć, bo plik wygląda zupełnie normalnie.
                 val source = row.meeting.captureSource
@@ -628,3 +647,41 @@ internal fun formatHour(utcMs: Long, zoneId: String): String =
     pl.teczar.szuflada.text.DisplayFormats.clock(utcMs, zoneId)
 
 internal fun formatDate(iso: String): String = pl.teczar.szuflada.text.DisplayFormats.date(iso)
+
+/**
+ * Pasek stanu nasłuchu rozmów. Powstał z konkretnego zarzutu: po dotknięciu słuchawki w pasku
+ * nie było w aplikacji żadnego śladu, że uzbrojenie zadziałało — jedynym potwierdzeniem było
+ * powiadomienie systemowe, które łatwo przeoczyć.
+ */
+@Composable
+private fun ArmedCallBanner(since: String?, onStop: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SzufladaColors.Ink.copy(alpha = 0.06f))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_call),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = SzufladaColors.Ink
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (since != null) "Nasłuch rozmów od $since" else "Nasłuch rozmów włączony",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                "Rozmowa nagra się sama, a wpis pojawi się na liście.",
+                style = MaterialTheme.typography.bodySmall,
+                color = SzufladaColors.InkMuted
+            )
+        }
+        TextButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Zatrzymaj")
+        }
+    }
+}

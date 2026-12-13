@@ -59,9 +59,20 @@ class VoipPresenceTest {
     }
 
     @Test
-    fun `telegram microphone counts`() {
-        val text = dump(block(700, true, "MIC", "org.telegram.messenger"))
+    fun `telegram call counts`() {
+        val text = dump(block(700, true, "VOICE_COMMUNICATION", "org.telegram.messenger"))
         assertEquals("org.telegram.messenger", VoipPresence.findOtherCall(text, self)?.pkg)
+    }
+
+    @Test
+    fun `plain microphone is not a call`() {
+        // Asystent i notatki głosowe biorą mikrofon, ale to nie rozmowa. Ten przypadek dał
+        // fałszywy wpis „Jedna strona” 13 grudnia o 01:00.
+        val text = dump(
+            block(700, true, "MIC", "com.google.android.googlequicksearchbox"),
+            block(701, true, "MIC", "com.whatsapp")
+        )
+        assertNull(VoipPresence.findOtherCall(text, self))
     }
 
     @Test

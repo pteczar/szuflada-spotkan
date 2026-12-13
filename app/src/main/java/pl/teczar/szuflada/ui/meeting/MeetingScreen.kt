@@ -161,10 +161,17 @@ fun MeetingScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = { vm.savePositionNow(); onBack() }) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Wróć do szuflady")
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Wróć do listy")
                     }
                 },
-                title = { Text("Spotkanie", style = MaterialTheme.typography.titleLarge) },
+                // Nagłówek mówi prawdę o tym, co otwarto: w jednej liście leżą spotkania i rozmowy.
+                title = {
+                    Text(
+                        if (meeting?.kind == pl.teczar.szuflada.data.MeetingKind.CALL.name) "Rozmowa"
+                        else "Spotkanie",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = SzufladaColors.Surface)
             )
         }
@@ -279,7 +286,13 @@ fun MeetingScreen(
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        pl.teczar.szuflada.text.NameBuilder.displayTitle(meeting.topic, meeting.baseName),
+                        pl.teczar.szuflada.text.NameBuilder.uiTitle(
+                            meeting.topic,
+                            meeting.baseName,
+                            meeting.kind == pl.teczar.szuflada.data.MeetingKind.CALL.name,
+                            meeting.startUtcMs,
+                            meeting.zoneId
+                        ),
                         style = MaterialTheme.typography.headlineMedium,
                         modifier = Modifier.weight(1f)
                     )
@@ -311,6 +324,15 @@ fun MeetingScreen(
                 if (meeting.interrupted) {
                     StatusChip("Nagranie przerwane — zapisana część jest dostępna", ChipTone.WARN)
                     Spacer(Modifier.height(8.dp))
+                }
+                // Statusy z listy nie mogą znikać po otwarciu wpisu: to tutaj użytkownik
+                // decyduje, czy nagranie jest kompletne.
+                if (meeting.kind == pl.teczar.szuflada.data.MeetingKind.CALL.name) {
+                    val source = meeting.captureSource
+                    if (source != null && source != android.media.MediaRecorder.AudioSource.VOICE_CALL) {
+                        StatusChip("Jedna strona — z mikrofonu", ChipTone.WARN)
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 PlayerCard(

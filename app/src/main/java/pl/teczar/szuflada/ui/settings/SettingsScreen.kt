@@ -50,10 +50,15 @@ fun SettingsScreen(
     onOpenFolders: () -> Unit = {},
     onPickNotesFolder: () -> Unit = {},
     themeMode: String = "system",
-    onThemeMode: (String) -> Unit = {}
+    onThemeMode: (String) -> Unit = {},
+    onOpenHelp: () -> Unit = {}
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // Na czytniku nie ma modemu, więc sekcja o nagrywaniu rozmów byłaby instrukcją do przycisków,
+    // których tam nie ma.
+    val hasTelephony = context.packageManager
+        .hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY)
 
     // Po powrocie z przeglądarki folderów nazwa biblioteki musi być aktualna.
     LaunchedEffect(Unit) { vm.refresh(); vm.refreshDndAccess() }
@@ -82,6 +87,15 @@ fun SettingsScreen(
                 .widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Pomoc na samym wierzchu: użytkownik szuka jej wtedy, gdy czegoś nie rozumie,
+            // a nie po przewinięciu całego ekranu ustawień.
+            Text("Pomoc", style = MaterialTheme.typography.titleMedium)
+            MetaText(
+                "Instrukcja: nagrywanie spotkań i rozmów, transkrypty, Dysk i oznaczenia na liście."
+            )
+            SecondaryAction("Otwórz pomoc", onOpenHelp)
+            DividerSoft()
+
             Text("Konto", style = MaterialTheme.typography.titleMedium)
             when {
                 !state.configured -> {
@@ -145,6 +159,7 @@ fun SettingsScreen(
                 icon = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_folder)
             )
 
+            if (hasTelephony) {
             DividerSoft()
             Text("Nagrywanie rozmów", style = MaterialTheme.typography.titleMedium)
             MetaText(
@@ -169,6 +184,8 @@ fun SettingsScreen(
                 if (state.dndAccess) "Odśwież zgodę na Nie przeszkadzaj" else "Pokaż przy Nie przeszkadzaj",
                 { (context as? Activity)?.let { vm.requestDndAccess(it) } }
             )
+
+            }
 
             DividerSoft()
             Text("Uprawnienia", style = MaterialTheme.typography.titleMedium)

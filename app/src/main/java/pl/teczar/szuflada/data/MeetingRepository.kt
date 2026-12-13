@@ -24,7 +24,14 @@ data class MeetingRow(
     /** Nazwa podłączonego transkryptu — przy zamianie TXT pytamy, co zostanie odłączone. */
     val txtName: String? = null
 ) {
-    val title: String get() = pl.teczar.szuflada.text.NameBuilder.displayTitle(meeting.topic, meeting.baseName)
+    val title: String
+        get() = pl.teczar.szuflada.text.NameBuilder.uiTitle(
+            meeting.topic,
+            meeting.baseName,
+            meeting.kind == pl.teczar.szuflada.data.MeetingKind.CALL.name,
+            meeting.startUtcMs,
+            meeting.zoneId
+        )
 }
 
 data class MeetingDetail(

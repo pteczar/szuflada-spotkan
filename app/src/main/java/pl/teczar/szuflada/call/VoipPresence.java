@@ -38,17 +38,15 @@ public final class VoipPresence {
     }
 
     /**
-     * Czy źródło oznacza rozmowę. `HOTWORD` i `VOICE_RECOGNITION` trzeba odrzucić: asystent Google
-     * bierze mikrofon co kilka minut i bez tego filtratu każda rozmowa „trwałaby" cały dzień.
+     * Czy źródło oznacza rozmowę. Rozmowy VoIP (WhatsApp, Telegram) biorą mikrofon ze źródłem
+     * `VOICE_COMMUNICATION`; `MIC` trzeba odrzucić, bo bierze go też asystent i każde nagrywanie
+     * notatki głosowej — a wtedy aplikacja nagrywałaby przypadkowe minuty „rozmów". Zmierzone:
+     * tak powstał fałszywy wpis 13 grudnia o 01:00.
      */
     static boolean isCallSource(String source) {
         if (source == null) return false;
         String s = source.toUpperCase(java.util.Locale.US);
-        if (s.contains("HOTWORD")) return false;
-        if (s.contains("VOICE_RECOGNITION")) return false;
-        if (s.contains("UNPROCESSED")) return false;
-        return s.contains("VOICE_COMMUNICATION") || s.contains("VOICE_CALL")
-                || s.contains("MIC") || s.contains("DEFAULT") || s.contains("CAMCORDER");
+        return s.equals("VOICE_COMMUNICATION") || s.equals("VOICE_CALL");
     }
 
     /**

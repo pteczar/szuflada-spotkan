@@ -149,8 +149,10 @@ object CallArmer {
     /** Czy trwa nagranie: wpis w preferencjach nie wystarczy — demon musi dawać znak życia. */
     fun isArmed(context: Context): Boolean {
         val dir = armedSession(context) ?: return false
-        if (!File(dir, "audio.pcm").exists()) return false
         if (File(dir, "audio.stop").exists()) return false
+        // Plik audio powstaje dopiero przy pierwszym dźwięku (uzbrojenie na cały dzień nie zapisuje
+        // ciszy), więc znakiem życia jest log demona, nie PCM. Wcześniej wymóg audio.pcm sprawiał,
+        // że świeżo uzbrojona sesja wyglądała na nieuzbrojoną.
         // Demon pisze `TICK` do logu co 5 s, a w trakcie rozmowy rośnie też PCM. Stary plik
         // po zabitym procesie ma świeży wpis w preferencjach, ale zamarłe czasy plików —
         // bez tego warunku interfejs pokazywał „nagrywa", gdy demon już nie żył.
@@ -159,6 +161,13 @@ object CallArmer {
             File(dir, "audio.pcm").lastModified()
         )
         return System.currentTimeMillis() - last < HEARTBEAT_TIMEOUT_MS
+    }
+
+    /** Godzina uzbrojenia do paska na liście: `01:00` z nazwy katalogu sesji. */
+    fun armedSinceLabel(context: Context): String? {
+        val name = armedSession(context)?.name ?: return null
+        val m = Regex("""\d{8}_(\d{2})(\d{2})""").find(name) ?: return null
+        return m.groupValues[1] + ":" + m.groupValues[2]
     }
 
     /** Sesja uzbrojona w tej chwili — po niej poznajemy, czy przycisk ma uzbrajać, czy kończyć. */

@@ -63,6 +63,28 @@ object NameBuilder {
             ?: baseName?.let { topicFromBase(it) }?.takeIf { it.isNotBlank() }
             ?: "Bez tematu"
 
+    /**
+     * Tytuł widoczny w interfejsie. Gdy nikt nie nadał tematu, „Bez tematu” nic nie mówi —
+     * w jednej liście leżą spotkania i rozmowy, więc wiersz sam się przedstawia: „Rozmowa · 01:00”.
+     * Nazwa pliku na Dysku zostaje bez zmian (tam data i godzina już są).
+     */
+    fun uiTitle(
+        topic: String?,
+        baseName: String?,
+        isCall: Boolean,
+        startUtcMs: Long,
+        zoneId: String?
+    ): String {
+        val base = displayTitle(topic, baseName)
+        if (base != "Bez tematu") return base
+        val what = if (isCall) "Rozmowa" else "Spotkanie"
+        val clock = pl.teczar.szuflada.text.DisplayFormats.clock(
+            startUtcMs,
+            zoneId ?: java.util.TimeZone.getDefault().id
+        )
+        return if (clock.isBlank()) what else "$what · $clock"
+    }
+
     fun baseName(startUtcMs: Long, endUtcMs: Long, zoneId: String, topic: String?): String {
         val zone = ZoneId.of(zoneId)
         val start = Instant.ofEpochMilli(startUtcMs).atZone(zone)
