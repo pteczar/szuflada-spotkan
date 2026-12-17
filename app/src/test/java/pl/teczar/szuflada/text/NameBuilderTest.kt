@@ -210,4 +210,74 @@ class NameBuilderTest {
         assertEquals("Plan wyjazdu", NameBuilder.sanitizeTopic("  Plan   wyjazdu \n"))
         assertEquals("Plan wyjazdu", NameBuilder.sanitizeTopic("Plan\u00A0wyjazdu"))
     }
+
+    @Test
+    fun keepsTimePrefixFromExistingNameWhenTopicChanges() {
+        // Godzina z pól spotkania (14-07) różni się o minutę od nazwy plików (14-06).
+        val name = NameBuilder.baseNameKeepingTime(
+            "2026-12-15_13-36_14-06 — zadbano-catchup",
+            ms(2026, 12, 15, 13, 36),
+            ms(2026, 12, 15, 14, 7),
+            warsaw,
+            "Nowy temat"
+        )
+
+        assertEquals("2026-12-15_13-36_14-06 — Nowy temat", name)
+    }
+
+    @Test
+    fun keepingTimeWithoutExistingNameFallsBackToComputed() {
+        val name = NameBuilder.baseNameKeepingTime(
+            null, ms(2026, 12, 4, 10, 0), ms(2026, 12, 4, 10, 45), warsaw, "Temat"
+        )
+
+        assertEquals("2026-12-04_10-00_10-45 — Temat", name)
+    }
+
+    @Test
+    fun keepingTimeDropsTopicWhenTopicIsBlank() {
+        val name = NameBuilder.baseNameKeepingTime(
+            "2026-12-15_13-36_14-06 — zadbano-catchup",
+            ms(2026, 12, 15, 13, 36),
+            ms(2026, 12, 15, 14, 7),
+            warsaw,
+            "  "
+        )
+
+        assertEquals("2026-12-15_13-36_14-06", name)
+    }
+
+    @Test
+    fun keepingTimeAcceptsCrossDayPrefixAndCounterSuffix() {
+        assertEquals(
+            "2026-12-04_23-50_2026-12-05_00-15 — Temat",
+            NameBuilder.baseNameKeepingTime(
+                "2026-12-04_23-50_2026-12-05_00-15 — Stare",
+                ms(2026, 12, 4, 23, 50),
+                ms(2026, 12, 5, 0, 15),
+                warsaw,
+                "Temat"
+            )
+        )
+        assertEquals(
+            "2026-12-04_10-00_10-45_37 — Temat",
+            NameBuilder.baseNameKeepingTime(
+                "2026-12-04_10-00_10-45_37",
+                ms(2026, 12, 4, 10, 0),
+                ms(2026, 12, 4, 10, 45),
+                warsaw,
+                "Temat"
+            )
+        )
+    }
+
+    @Test
+    fun keepingTimeIgnoresGarbageAndFallsBackToComputed() {
+        assertEquals(
+            "2026-12-04_10-00_10-45 — Temat",
+            NameBuilder.baseNameKeepingTime(
+                "cokolwiek", ms(2026, 12, 4, 10, 0), ms(2026, 12, 4, 10, 45), warsaw, "Temat"
+            )
+        )
+    }
 }

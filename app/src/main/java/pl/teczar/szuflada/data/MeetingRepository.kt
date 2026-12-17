@@ -173,8 +173,8 @@ class MeetingRepository(
 
     suspend fun updateTopicAndRebuild(meetingId: String, topic: String?) {
         val meeting = db.meetingDao().byId(meetingId) ?: return
-        val base = pl.teczar.szuflada.text.NameBuilder.baseName(
-            meeting.startUtcMs, meeting.endUtcMs, meeting.zoneId, topic
+        val base = pl.teczar.szuflada.text.NameBuilder.baseNameKeepingTime(
+            meeting.baseName, meeting.startUtcMs, meeting.endUtcMs, meeting.zoneId, topic
         )
         setTopic(meetingId, topic, if (topic.isNullOrBlank()) TopicMode.NONE else TopicMode.USER, base)
     }

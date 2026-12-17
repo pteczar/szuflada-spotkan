@@ -228,7 +228,8 @@ internal object DriveNames {
      * nie powielał reguł F04.
      */
     fun baseNameFor(meeting: pl.teczar.szuflada.data.MeetingEntity): String {
-        val fromTopic = pl.teczar.szuflada.text.NameBuilder.baseName(
+        val fromTopic = pl.teczar.szuflada.text.NameBuilder.baseNameKeepingTime(
+            meeting.baseName,
             meeting.startUtcMs,
             meeting.endUtcMs,
             meeting.zoneId,

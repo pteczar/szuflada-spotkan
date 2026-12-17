@@ -525,7 +525,9 @@ fun MeetingScreen(
 private fun buildNamePreview(m: pl.teczar.szuflada.data.MeetingEntity?): String {
     if (m == null) return ""
     return runCatching {
-        pl.teczar.szuflada.text.NameBuilder.baseName(m.startUtcMs, m.endUtcMs, m.zoneId, m.topic)
+        pl.teczar.szuflada.text.NameBuilder.baseNameKeepingTime(
+            m.baseName, m.startUtcMs, m.endUtcMs, m.zoneId, m.topic
+        )
     }.getOrDefault("")
 }
 

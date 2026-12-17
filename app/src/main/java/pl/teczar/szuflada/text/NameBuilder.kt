@@ -108,6 +108,39 @@ object NameBuilder {
     }
 
     /**
+     * Nazwa bazowa przy zmianie tematu: prefiks daty i godziny zostaje z [existingBase]
+     * (z nazwy plików spotkania), a temat jest brany z argumentu. [baseName] liczy godziny
+     * z pól spotkania (start + długość z muxera), a te potrafią różnić się o minutę od godziny
+     * w nazwie nagrania — wtedy sam zapis tematu przemianowywałby wszystkie pliki o minutę.
+     */
+    fun baseNameKeepingTime(
+        existingBase: String?,
+        startUtcMs: Long,
+        endUtcMs: Long,
+        zoneId: String,
+        topic: String?
+    ): String {
+        val prefix = timePrefix(existingBase) ?: return baseName(startUtcMs, endUtcMs, zoneId, topic)
+        val clean = sanitizeTopic(topic)
+        return if (clean.isEmpty()) prefix else prefix + TOPIC_SEPARATOR + clean
+    }
+
+    /**
+     * Sam prefiks czasu z nazwy bazowej (`2026-12-15_13-36_14-06`, opcjonalnie z datą końca
+     * i przyrostkiem `_ss`/`_2`), bez tematu. `null`, gdy [base] nie wygląda na nazwę spotkania.
+     */
+    fun timePrefix(base: String?): String? {
+        val trimmed = base?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val sep = trimmed.indexOf(TOPIC_SEPARATOR)
+        val prefix = (if (sep >= 0) trimmed.substring(0, sep) else trimmed).trim()
+        return prefix.takeIf { TIME_PREFIX.matches(it) }
+    }
+
+    private val TIME_PREFIX: Regex =
+        Regex("""^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}_(\d{4}-\d{2}-\d{2}_)?\d{2}-\d{2}(_\d+)?$""")
+
+    /**
      * Temat gotowy do wpisania w nazwę pliku. Polskie litery zostają,
      * znaki niedozwolone w Windows/macOS zamieniamy na `-`, końcowe kropki
      * na `-`, sklejamy białe znaki i przycinamy do [MAX_TOPIC_LENGTH].
