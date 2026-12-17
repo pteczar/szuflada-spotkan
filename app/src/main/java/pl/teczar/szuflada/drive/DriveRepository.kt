@@ -855,6 +855,13 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
             val sweepNow = System.currentTimeMillis()
             var hiddenNow = 0
             val cutoff = sweepNow - maxDays * 24L * 3600_000L
+            // Foldery dni widziane na Dysku w tym przebiegu. Gdy listowanie się udało i nie
+            // ucięło listy do maxDays, brak nazwy dnia znaczy, że folder zniknął z Dysku —
+            // wtedy wpis z niego jest „sprawdzony” (nie ma czego szukać). Bez tego wpisy bez
+            // kopii lokalnej wisiały w bibliotece na zawsze jako „Nagranie usunięte z Dysku”
+            // (sweep.keep … checked=false … hidden=null).
+            val dayNamesOnDrive = folders.map { it.name }.toSet()
+            val folderListComplete = folders.size < maxDays
             var missingNow = 0
             runCatching {
                 val allRows = db.meetingDao().all()
@@ -870,8 +877,10 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
                         // Dysku wrócił razem z tytułem i pozycją odsłuchu. Sprawdzamy to PRZED
                         // wyjściem „brak zmiany w pliku”, bo wpis bywa już oznaczony jako absent.
                         val localCopy = audio.localPath?.let { java.io.File(it) }?.takeIf { it.isFile }
+                        val dayGone = folderListComplete && m.localStartDate.isNotBlank() &&
+                            m.localStartDate !in dayNamesOnDrive
                         val dayChecked = (m.dayFolderId != null && m.dayFolderId in scannedDayIds) ||
-                            m.localStartDate in scannedDayNames
+                            m.localStartDate in scannedDayNames || dayGone
                         val hide = missing && localCopy == null && dayChecked
                         if (missing && !hide) {
                             // Diagnostyka: dlaczego wpis został, mimo że pliku nie ma na Dysku.
