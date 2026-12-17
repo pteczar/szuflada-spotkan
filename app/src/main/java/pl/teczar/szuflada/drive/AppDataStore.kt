@@ -643,6 +643,13 @@ class AppDataStore(
             remote.topic == base?.topic && remote.topicMode == base?.topicMode -> local.baseName
             else -> topic?.let { DriveNames.sanitizeTopic(it) }?.let { local.baseName }
         }
+        // Nazwa bazowa musi zgadzać się z tematem: dokument stanu bywa starszy niż import,
+        // który odczytał nazwę z pliku na Dysku (import.renamed) — nie cofamy jej przy scaleniu.
+        val reconciledBase = if (topicMerge.conflict) {
+            baseName
+        } else {
+            BaseNameMerge.reconcile(baseName, topic, listOf(local.baseName, remote.baseName))
+        }
         if (topicMerge.conflict) {
             conflicts.put(
                 "topic",
@@ -677,7 +684,7 @@ class AppDataStore(
             topic = topic,
             topicMode = topicMode,
             topicUpdatedAtMs = maxOf(local.topicUpdatedAtMs, remote.topicUpdatedAtMs),
-            baseName = baseName,
+            baseName = reconciledBase,
             summaryFileId = summaryMerge.value,
             playback = playbackMerge.value,
             pdfSuggestion = pdf
@@ -809,14 +816,18 @@ class AppDataStore(
 
     private suspend fun applyState(meeting: MeetingEntity, state: MeetingAppState) {
         val now = System.currentTimeMillis()
+        val sameTopic = meeting.topic == state.topic && meeting.topicMode == state.topicMode
+        // Przy tym samym temacie nazwa bazowa z dokumentu bywa starsza niż ta odczytana
+        // z nazwy pliku na Dysku (import.renamed) — wtedy zostawiamy miejscową.
+        val newBase = if (sameTopic) (meeting.baseName ?: state.baseName) else state.baseName
         if (meeting.topic != state.topic || meeting.topicMode != state.topicMode ||
-            meeting.baseName != state.baseName
+            meeting.baseName != newBase
         ) {
             // Zdalna nazwa nadpisuje miejscową — zostawiamy ślad, żeby użytkownik mógł ją cofnąć.
             pl.teczar.szuflada.data.TopicNotices.put(
                 meeting.id, meeting.topic, state.topic, state.playback?.deviceId
             )
-            db.meetingDao().setTopic(meeting.id, state.topic, state.topicMode, state.baseName, now)
+            db.meetingDao().setTopic(meeting.id, state.topic, state.topicMode, newBase, now)
         }
         if (state.summaryFileId != null && state.summaryFileId != meeting.summaryFileId) {
             db.meetingDao().setSummaryFileId(meeting.id, state.summaryFileId)

@@ -483,6 +483,16 @@ class UploadQueue(
         }
         if (remote != null) {
             if (remote.trashed) {
+                if (role == FileRole.SUMMARY.name) {
+                    // Dokument stanu potrafi trzymać summaryFileId pliku, który już jest w koszu.
+                    // Zdejmujemy martwe id — następna próba zarezerwuje nowe zamiast pisać w kosz.
+                    db.fileDao().one(meetingId, role)?.let { db.fileDao().upsert(it.copy(driveFileId = null)) }
+                    db.meetingDao().setSummaryFileId(meetingId, null)
+                    pl.teczar.szuflada.rec.RecLog.event(
+                        "summary.trash id=${meetingId.take(8)} old=${fileId.take(8)}"
+                    )
+                    return Outcome.Retry("Podsumowanie wskazywało plik w koszu — wysyłam pod nowym identyfikatorem.", 5_000L)
+                }
                 return Outcome.Failed(
                     "Plik o zarezerwowanym ID jest w koszu Dysku. Przywróć go albo usuń wpis i wyślij ponownie."
                 )
