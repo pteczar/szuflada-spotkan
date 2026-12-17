@@ -1664,11 +1664,15 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
         }
         val now = System.currentTimeMillis()
         val existing = db.fileDao().one(meetingId, FileRole.SUMMARY.name)
+        // Plik podsumowania usunięty z Dysku (absent) ma martwe id — nie może być celem
+        // wysyłki. Zdejmujemy wskazanie, a kolejka zarezerwuje nowy identyfikator.
+        val dead = existing?.absent == true
+        if (dead) db.meetingDao().setSummaryFileId(meetingId, null)
         db.fileDao().upsert(
             MeetingFileEntity(
                 meetingId = meetingId,
                 role = FileRole.SUMMARY.name,
-                driveFileId = existing?.driveFileId ?: meeting.summaryFileId,
+                driveFileId = if (dead) null else existing?.driveFileId ?: meeting.summaryFileId,
                 parentId = existing?.parentId ?: meeting.dayFolderId,
                 version = existing?.version,
                 sizeBytes = target.length(),

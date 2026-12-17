@@ -917,6 +917,10 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
                     quotes = quotes
                 )
                 ServiceLocator.drive.writeLocalSummary(meetingId, summary)
+                // Ręczne „Odśwież podsumowanie” nie może czekać na backoff starego, nieudanego
+                // zlecenia UPLOAD_SUMMARY — dedupe w kolejce zwraca je bez zmiany terminu.
+                ServiceLocator.drive.queue.retryPendingNow(meetingId)
+                pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
             }.onFailure { transient.value = transient.value.copy(message = "Nie udało się zapisać podsumowania: ${it.message}") }
             transient.value = transient.value.copy(busy = false)
         }

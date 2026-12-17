@@ -516,7 +516,9 @@ class UploadQueue(
     ): String? {
         val existing = db.fileDao().one(meetingId, role)
         val now = System.currentTimeMillis()
-        if (existing?.driveFileId != null) {
+        // Wiersz wskazujący plik usunięty z Dysku (absent) ma martwe id — nie reużywamy go,
+        // tylko rezerwujemy nowe (inaczej wysyłka podsumowania wraca do pliku z kosza).
+        if (existing?.driveFileId != null && !existing.absent) {
             if (!forceNewFile) {
                 if (role == FileRole.SUMMARY.name) db.meetingDao().setSummaryFileId(meetingId, existing.driveFileId)
                 return existing.driveFileId
@@ -525,7 +527,7 @@ class UploadQueue(
             // Bez tego przerwana wysyłka tworzyła drugi plik przy każdym ponowieniu.
             if (existing.localPath == localPath) return existing.driveFileId
         }
-        if (!forceNewFile && role == FileRole.SUMMARY.name) {
+        if (!forceNewFile && role == FileRole.SUMMARY.name && existing?.absent != true) {
             val meeting = db.meetingDao().byId(meetingId)
             val shared = meeting?.summaryFileId
             if (!shared.isNullOrBlank()) {
