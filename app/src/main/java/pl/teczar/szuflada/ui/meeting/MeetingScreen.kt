@@ -395,7 +395,7 @@ fun MeetingScreen(
                 Spacer(Modifier.height(12.dp))
             }
             SzufladaTabs(
-                tabs = listOf("Podsumowanie", "Transkrypt", "Notatka PDF"),
+                tabs = listOf("Podsumowanie", "Transkrypt", "Notatka PDF", "Pliki"),
                 selectedIndex = tab,
                 onSelect = { tab = it },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -415,12 +415,13 @@ fun MeetingScreen(
                     onPlaySegment = { ms -> vm.seekTo(ms); PlaybackController.play() },
                     onAddTxt = { vm.addTxt() }
                 )
-                else -> PdfTab(
+                2 -> PdfTab(
                     // Nieobecny wiersz nie może renderować starej notatki (ta sama zasada co hasTxt).
                     file = state.detail?.file(FileRole.PDF)?.takeUnless { it.absent },
                     onAddPdf = { vm.openPdfPicker() },
                     vm = vm
                 )
+                else -> FilesTab(state = state, vm = vm)
             }
             }
         }
@@ -1338,6 +1339,84 @@ private fun PdfPage(file: File, index: Int, zoom: Float) {
         Box(Modifier.fillMaxWidth().height(240.dp).background(SzufladaColors.Highlight))
     }
 }
+
+@Composable
+private fun FilesTab(state: MeetingUiState, vm: MeetingViewModel) {
+    val context = LocalContext.current
+    val detail = state.detail
+    val roles = listOf(FileRole.AUDIO.name, FileRole.TXT.name, FileRole.PDF.name, FileRole.SUMMARY.name)
+    LazyColumn(
+        modifier = Modifier.widthIn(max = 640.dp),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column(Modifier.fillMaxWidth()) {
+                Text("Pliki tego spotkania", style = MaterialTheme.typography.titleMedium)
+                MetaText("Aktywny plik każdej roli.")
+            }
+        }
+        items(roles, key = { it }) { role ->
+            val file = detail?.files?.firstOrNull { it.role == role && !it.absent }
+            Column(Modifier.fillMaxWidth()) {
+                MetaText(roleLabel(role))
+                Text(
+                    file?.displayName ?: file?.driveFileId?.let { "na Dysku (" + it.take(8) + "…)" } ?: "Brak",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = SzufladaColors.Ink
+                )
+            }
+        }
+        val history = detail?.history.orEmpty()
+        item {
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth()) {
+                Text("Wcześniejsze pliki", style = MaterialTheme.typography.titleMedium)
+                MetaText(
+                    if (history.isEmpty()) "Brak wcześniejszych plików."
+                    else "Historia lokalna: tylko wskazania na pliki, bez kopiowania treści."
+                )
+            }
+        }
+        items(history, key = { it.id }) { entry ->
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    entry.name ?: entry.driveFileId,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = SzufladaColors.Ink
+                )
+                MetaText(roleLabel(entry.role) + " · " + formatHistoryDate(entry.replacedAt))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { vm.useHistoryFile(entry) }) { Text("Użyj tego pliku") }
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://drive.google.com/file/d/${entry.driveFileId}/view")
+                                )
+                            )
+                        }
+                    }) { Text("Otwórz na Dysku") }
+                    TextButton(onClick = { vm.removeHistoryEntry(entry) }) { Text("Usuń") }
+                }
+            }
+        }
+    }
+}
+
+private fun roleLabel(role: String): String = when (role) {
+    FileRole.AUDIO.name -> "Nagranie"
+    FileRole.TXT.name -> "Transkrypt"
+    FileRole.PDF.name -> "Notatka PDF"
+    FileRole.SUMMARY.name -> "Podsumowanie"
+    else -> role
+}
+
+private fun formatHistoryDate(atMs: Long): String =
+    java.time.Instant.ofEpochMilli(atMs)
+        .atZone(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm"))
 
 @Composable
 private fun TopicDialog(

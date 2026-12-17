@@ -2,6 +2,7 @@ package pl.teczar.szuflada.drive
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import pl.teczar.szuflada.data.FileHistoryRules
 import pl.teczar.szuflada.data.FileRole
 import pl.teczar.szuflada.data.MeetingEntity
 import pl.teczar.szuflada.data.MeetingFileEntity
@@ -460,6 +461,7 @@ class LibraryScanner(
     ): LinkResult {
         val existing = db.fileDao().one(meeting.id, role)
         if (existing?.driveFileId == file.id) {
+            if (FileHistoryRules.contentChanged(existing.version, file.version, existing.sizeBytes, file.sizeBytes)) recordHistory(existing)
             db.fileDao().upsert(existing.copy(absent = false, version = file.version, displayName = file.name))
             return LinkResult(false, file.id, null)
         }
@@ -484,6 +486,7 @@ class LibraryScanner(
                     "Spotkanie ma już inny plik w roli $role. Odłącz go przed połączeniem nowego."
                 )
             }
+            recordHistory(existing)
             db.fileDao().upsert(
                 existing.copy(
                     driveFileId = file.id,
@@ -527,6 +530,40 @@ class LibraryScanner(
         return LinkResult(true, file.id, if (quiet) null else null)
     }
 
+    /**
+     * Dokłada wiersz do historii ról (#23 etap 2): referencję do pliku, który właśnie traci
+     * aktywną rolę (podmiana, „Podmień”, nowa wersja w miejscu). Bez kopii treści.
+     */
+    private suspend fun recordHistory(row: MeetingFileEntity) {
+        val entry = FileHistoryRules.entryFor(row, System.currentTimeMillis()) ?: return
+        val rows = db.fileHistoryDao().forMeeting(row.meetingId)
+        if (rows.any { FileHistoryRules.same(it, entry) }) return
+        db.fileHistoryDao().insert(entry)
+        val perRole = db.fileHistoryDao().forMeeting(row.meetingId)
+            .filter { it.role == row.role }
+            .sortedWith(compareBy({ it.replacedAt }, { it.id }))
+        if (perRole.size > FileHistoryRules.CAP) {
+            perRole.take(perRole.size - FileHistoryRules.CAP).forEach { db.fileHistoryDao().delete(it.id) }
+        }
+        pl.teczar.szuflada.rec.RecLog.event(
+            "history.add id=${row.meetingId.take(8)} role=${row.role} fid=${entry.driveFileId.take(8)}"
+        )
+    }
+
+    /**
+     * „Użyj tego pliku” z historii: rola wraca do wcześniejszego pliku z folderu dnia
+     * (bez kopii treści — tylko wskaźnik), a dotychczas aktywny plik trafia do historii.
+     */
+    suspend fun useHistoryFile(meetingId: String, historyId: Long): LinkResult {
+        val entry = db.fileHistoryDao().byId(historyId)
+            ?: return LinkResult(false, null, "Nie ma już tego wpisu historii.")
+        val meeting = db.meetingDao().byId(meetingId)
+            ?: return LinkResult(false, null, "Nie ma takiego spotkania.")
+        val result = replaceRole(meeting, entry.role, entry.driveFileId)
+        if (result.linked) db.fileHistoryDao().delete(historyId)
+        return result
+    }
+
     private suspend fun updateAbsentFlags(meetingId: String, remoteById: Map<String, DriveFile>) {
         val rows = db.fileDao().forMeeting(meetingId)
         for (row in rows) {
@@ -535,6 +572,7 @@ class LibraryScanner(
             if (remote == null) {
                 if (!row.absent) db.fileDao().upsert(row.copy(absent = true))
             } else {
+                if (FileHistoryRules.contentChanged(row.version, remote.version, row.sizeBytes, remote.sizeBytes)) recordHistory(row)
                 val updated = row.copy(
                     absent = false,
                     version = remote.version,

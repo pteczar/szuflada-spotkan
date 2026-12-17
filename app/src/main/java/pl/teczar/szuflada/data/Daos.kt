@@ -90,6 +90,24 @@ interface FileDao {
 }
 
 @Dao
+interface FileHistoryDao {
+    @Query("SELECT * FROM meeting_file_history WHERE meetingId = :meetingId ORDER BY replacedAt DESC, id DESC")
+    fun observeForMeeting(meetingId: String): Flow<List<MeetingFileHistoryEntity>>
+
+    @Query("SELECT * FROM meeting_file_history WHERE meetingId = :meetingId ORDER BY replacedAt DESC, id DESC")
+    suspend fun forMeeting(meetingId: String): List<MeetingFileHistoryEntity>
+
+    @Query("SELECT * FROM meeting_file_history WHERE id = :id")
+    suspend fun byId(id: Long): MeetingFileHistoryEntity?
+
+    @Insert
+    suspend fun insert(entry: MeetingFileHistoryEntity): Long
+
+    @Query("DELETE FROM meeting_file_history WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
 interface SegmentDao {
     @Query("SELECT * FROM segment WHERE meetingId = :meetingId ORDER BY ordinal")
     fun observe(meetingId: String): Flow<List<SegmentEntity>>

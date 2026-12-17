@@ -39,7 +39,9 @@ data class MeetingDetail(
     val files: List<MeetingFileEntity>,
     val segments: List<SegmentEntity>,
     val playback: PlaybackEntity?,
-    val suggestion: PdfSuggestionEntity?
+    val suggestion: PdfSuggestionEntity?,
+    /** Wcześniejsze pliki ról (#23 etap 2) — tylko referencje, najnowsze pierwsze. */
+    val history: List<MeetingFileHistoryEntity> = emptyList()
 ) {
     fun file(role: FileRole): MeetingFileEntity? = files.firstOrNull { it.role == role.name }
     val hasAudio: Boolean get() = file(FileRole.AUDIO) != null
@@ -98,10 +100,11 @@ class MeetingRepository(
             db.meetingDao().observe(meetingId),
             db.fileDao().observeForMeeting(meetingId),
             db.segmentDao().observe(meetingId),
-            db.playbackDao().observe(meetingId)
-        ) { meeting, files, segments, playback ->
+            db.playbackDao().observe(meetingId),
+            db.fileHistoryDao().observeForMeeting(meetingId)
+        ) { meeting, files, segments, playback, history ->
             if (meeting == null) null
-            else MeetingDetail(meeting, files, segments, playback, null)
+            else MeetingDetail(meeting, files, segments, playback, null, history)
         }
 
     suspend fun meeting(id: String): MeetingEntity? = db.meetingDao().byId(id)
@@ -113,7 +116,8 @@ class MeetingRepository(
             files = db.fileDao().forMeeting(meetingId),
             segments = db.segmentDao().list(meetingId),
             playback = db.playbackDao().get(meetingId),
-            suggestion = null
+            suggestion = null,
+            history = db.fileHistoryDao().forMeeting(meetingId)
         )
     }
 

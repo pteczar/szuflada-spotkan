@@ -12,6 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LibraryEntity::class,
         MeetingEntity::class,
         MeetingFileEntity::class,
+        MeetingFileHistoryEntity::class,
         SegmentEntity::class,
         OperationEntity::class,
         PlaybackEntity::class,
@@ -19,13 +20,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingImportEntity::class,
         TombstoneEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class SzufladaDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
     abstract fun meetingDao(): MeetingDao
     abstract fun fileDao(): FileDao
+    abstract fun fileHistoryDao(): FileHistoryDao
     abstract fun segmentDao(): SegmentDao
     abstract fun operationDao(): OperationDao
     abstract fun playbackDao(): PlaybackDao
@@ -58,6 +60,27 @@ abstract class SzufladaDatabase : RoomDatabase() {
             }
         }
 
+        /** v7: `meeting_file_history` — wcześniejsze pliki roli (#23 etap 2), tylko referencje. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `meeting_file_history` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`meetingId` TEXT NOT NULL, " +
+                        "`role` TEXT NOT NULL, " +
+                        "`driveFileId` TEXT NOT NULL, " +
+                        "`name` TEXT, " +
+                        "`version` TEXT, " +
+                        "`sizeBytes` INTEGER NOT NULL, " +
+                        "`replacedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_meeting_file_history_meetingId_role` " +
+                        "ON `meeting_file_history` (`meetingId`, `role`)"
+                )
+            }
+        }
+
         /** v5: `meeting.voip` — nagranie z komunikatora; brak wartości = nie. */
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -83,7 +106,7 @@ abstract class SzufladaDatabase : RoomDatabase() {
         fun build(context: Context): SzufladaDatabase =
             Room.databaseBuilder(context, SzufladaDatabase::class.java, NAME)
                 .fallbackToDestructiveMigrationOnDowngrade()
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
     }
 }

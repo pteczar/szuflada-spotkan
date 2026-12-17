@@ -268,6 +268,8 @@ class AppDataStore(
                 " remoteTopic=" + (remoteState.topic ?: "-").take(24) +
                 " localTopic=" + (local.topic ?: "-").take(24) +
                 " baseTopic=" + (base?.topic ?: "-").take(24) +
+                " localSummary=" + (local.summaryFileId ?: "-").take(8) +
+                " remoteSummary=" + (remoteState.summaryFileId ?: "-").take(8) +
                 " localTs=" + local.topicUpdatedAtMs +
                 " remoteTs=" + remoteState.topicUpdatedAtMs +
                 " baseTs=" + (base?.topicUpdatedAtMs ?: -1)
@@ -789,7 +791,9 @@ class AppDataStore(
             topicMode = meeting.topicMode,
             topicUpdatedAtMs = if (meeting.topic != null) meeting.updatedAt else 0L,
             baseName = meeting.baseName,
-            summaryFileId = meeting.summaryFileId,
+            // Do dokumentu stanu trafia wyłącznie wskaźnik, który naprawdę istnieje w folderze:
+            // wiersz SUMMARY po skasowaniu pliku (absent) publikujemy jako null, a nie martwe id.
+            summaryFileId = summaryFileIdFor(meeting),
             playback = playback?.let {
                 AppPlayback(it.positionMs, it.updatedAtMs, it.deviceId, it.revision)
             },
@@ -797,6 +801,12 @@ class AppDataStore(
                 AppPdfSuggestion(it.pdfFileId, it.proposedTopic, it.decision, it.decidedAt)
             }
         )
+    }
+
+    private suspend fun summaryFileIdFor(meeting: MeetingEntity): String? {
+        val row = db.fileDao().one(meeting.id, FileRole.SUMMARY.name) ?: return meeting.summaryFileId
+        if (row.absent) return null
+        return row.driveFileId
     }
 
     private fun localAfterConflict(meeting: MeetingEntity, entry: RegistryEntry?): MeetingAppState =
@@ -830,7 +840,9 @@ class AppDataStore(
             db.meetingDao().setTopic(meeting.id, state.topic, state.topicMode, newBase, now)
         }
         if (state.summaryFileId != null && state.summaryFileId != meeting.summaryFileId) {
-            db.meetingDao().setSummaryFileId(meeting.id, state.summaryFileId)
+            // Nie wskrzeszamy wskaźnika pliku, którego już nie ma w folderze (absent).
+            val summaryRow = db.fileDao().one(meeting.id, FileRole.SUMMARY.name)
+            if (summaryRow?.absent != true) db.meetingDao().setSummaryFileId(meeting.id, state.summaryFileId)
         }
         state.playback?.let { remote ->
             val local = db.playbackDao().get(meeting.id)

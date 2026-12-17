@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import pl.teczar.szuflada.data.FileRole
+import pl.teczar.szuflada.data.MeetingFileHistoryEntity
 import pl.teczar.szuflada.rec.RecLog
 import pl.teczar.szuflada.data.MeetingDetail
 import pl.teczar.szuflada.data.MeetingRepository
@@ -368,6 +369,37 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
                 )
             }.onFailure { transient.value = transient.value.copy(message = it.message) }
             transient.value = transient.value.copy(busy = false)
+            noticeTick.value = noticeTick.value + 1
+        }
+    }
+
+    /** „Użyj tego pliku” z historii ról (#23 etap 2): rola wraca do wcześniejszego pliku. */
+    fun useHistoryFile(entry: MeetingFileHistoryEntity) {
+        if (transient.value.busy) return
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true)
+            runCatching {
+                val swapped = ServiceLocator.drive.useHistoryFile(meetingId, entry.id)
+                if (swapped && entry.role == FileRole.TXT.name) {
+                    ServiceLocator.indexer.index(meetingId, force = true)
+                }
+                transient.value = transient.value.copy(
+                    message = if (swapped) {
+                        "Przywrócono plik: " + (entry.name ?: entry.driveFileId.take(8))
+                    } else {
+                        transient.value.message ?: "Nie udało się przywrócić pliku z historii."
+                    }
+                )
+            }.onFailure { transient.value = transient.value.copy(message = it.message) }
+            transient.value = transient.value.copy(busy = false)
+            noticeTick.value = noticeTick.value + 1
+        }
+    }
+
+    /** „Usuń” wpis historii: lokalny spis tylko — plik na Dysku zostaje nietknięty. */
+    fun removeHistoryEntry(entry: MeetingFileHistoryEntity) {
+        viewModelScope.launch {
+            runCatching { ServiceLocator.db.fileHistoryDao().delete(entry.id) }
             noticeTick.value = noticeTick.value + 1
         }
     }

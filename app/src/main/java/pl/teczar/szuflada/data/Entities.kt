@@ -95,6 +95,26 @@ data class MeetingFileEntity(
     val absent: Boolean
 )
 
+/**
+ * Historia plików roli (#23 etap 2). `meeting_file` zostaje jedynym aktywnym wskaźnikiem —
+ * tutaj leżą referencje do plików, które wcześniej były przypisane do roli. Bez kopii treści;
+ * historia jest lokalna dla urządzenia (powstaje z jego własnych skanów folderu).
+ */
+@Entity(
+    tableName = "meeting_file_history",
+    indices = [Index("meetingId", "role")]
+)
+data class MeetingFileHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val meetingId: String,
+    val role: String,
+    val driveFileId: String,
+    val name: String?,
+    val version: String?,
+    val sizeBytes: Long,
+    val replacedAt: Long
+)
+
 /** Segment transkryptu. Ordinal rośnie od początku nagrania. */
 @Entity(tableName = "segment", primaryKeys = ["meetingId", "ordinal"], indices = [Index("meetingId")])
 data class SegmentEntity(

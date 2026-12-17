@@ -109,6 +109,13 @@ class DriveRepository(
         return result.linked
     }
 
+    /** „Użyj tego pliku” z historii ról (#23 etap 2) — wskaźnik wraca do wcześniejszego pliku. */
+    suspend fun useHistoryFile(meetingId: String, historyId: Long): Boolean {
+        val result = scanner.useHistoryFile(meetingId, historyId)
+        result.message?.let { _lastMessage.value = it }
+        return result.linked
+    }
+
     /** Rozstrzyga zapisany konflikt stanu (temat/PDF): `useLocal=false` bierze wersję z Dysku. */
     suspend fun resolveStateConflict(meetingId: String, useLocal: Boolean): Boolean =
         appData.resolveConflict(meetingId, useLocal)
