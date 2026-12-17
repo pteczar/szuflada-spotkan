@@ -26,8 +26,8 @@ android {
         applicationId = "pl.teczar.szuflada"
         minSdk = 30
         targetSdk = 35
-        versionCode = 202
-        versionName = "1.9.7"
+        versionCode = 203
+        versionName = "1.9.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 

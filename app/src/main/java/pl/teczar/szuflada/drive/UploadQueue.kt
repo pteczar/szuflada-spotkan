@@ -1109,7 +1109,21 @@ class UploadQueue(
 
     private suspend fun markFailed(operation: OperationEntity, message: String) {
         val now = System.currentTimeMillis()
-        db.operationDao().setStage(operation.operationId, OperationStage.FAILED, operation.attempts + 1, 0L, message, now)
+        val attempts = operation.attempts + 1
+        // Twardy błąd też dostaje backoff: wcześniej `nextAttemptAtMs=0` wracał w każdej partii
+        // co ~10 s (`queue.run due=…` w kółko) i głodził kolejkę, np. APPLY_TOPIC.
+        val next = now + backoffMs(attempts, null)
+        db.operationDao().setStage(operation.operationId, OperationStage.FAILED, attempts, next, message, now)
+    }
+
+    /** „Ponów wysyłkę” z karty: ręczna decyzja człowieka — nie czekamy na backoff. */
+    suspend fun retryPendingNow(meetingId: String) {
+        val now = System.currentTimeMillis()
+        db.operationDao().pending()
+            .filter { it.meetingId == meetingId }
+            .forEach { op ->
+                db.operationDao().setStage(op.operationId, OperationStage.PENDING, 0, now, null, now)
+            }
     }
 
     private suspend fun markRetry(operation: OperationEntity, outcome: Outcome.Retry) {

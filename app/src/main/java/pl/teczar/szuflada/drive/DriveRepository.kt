@@ -98,6 +98,17 @@ class DriveRepository(
         pl.teczar.szuflada.rec.RecLog.event("copy.trash id=" + meetingId.take(8) + " fid=" + fileId.take(8))
     }
 
+    /**
+     * Podmienia plik roli (TXT/PDF) na kandydata z folderu dnia — wyłącznie po kliknięciu
+     * „Podmień” na karcie. Stary plik na Dysku zostaje nietknięty.
+     */
+    suspend fun replaceRoleWithFile(meetingId: String, role: String, fileId: String): Boolean {
+        val meeting = db.meetingDao().byId(meetingId) ?: return false
+        val result = scanner.replaceRole(meeting, role, fileId)
+        result.message?.let { _lastMessage.value = it }
+        return result.linked
+    }
+
     /** Rozstrzyga zapisany konflikt stanu (temat/PDF): `useLocal=false` bierze wersję z Dysku. */
     suspend fun resolveStateConflict(meetingId: String, useLocal: Boolean): Boolean =
         appData.resolveConflict(meetingId, useLocal)
@@ -1585,9 +1596,11 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
             _lastMessage.value = "Notatka PDF nie jest już dostępna na Dysku. Korzystam z kopii, jeśli istnieje."
         }
         val dir = File(appContext.cacheDir, "pdf").apply { mkdirs() }
-        val target = File(dir, "$fileId.pdf")
+        // Wersja w nazwie: podmiana treści w miejscu (to samo id, nowa wersja) nie może
+        // dostać starej kopii z cache.
+        val target = File(dir, LocalCacheNames.forContent(fileId, row.version, row.sizeBytes, "pdf"))
         if (target.isFile && (row.sizeBytes <= 0L || target.length() == row.sizeBytes)) return@withContext target
-        val temp = File(dir, "$fileId.pdf.part")
+        val temp = File(dir, target.name + ".part")
         val result = try {
             client.downloadTo(fileId, temp, row.sizeBytes.takeIf { it > 0 })
         } catch (e: DriveException) {
@@ -1616,11 +1629,11 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
         }
         val fileId = row.driveFileId ?: return@withContext null
         val dir = File(appContext.filesDir, "txt").apply { mkdirs() }
-        val target = File(dir, "$fileId.txt")
+        val target = File(dir, LocalCacheNames.forContent(fileId, row.version, row.sizeBytes, "txt"))
         if (target.isFile && target.length() > 0) {
             return@withContext runCatching { target.readText(Charsets.UTF_8) }.getOrNull()
         }
-        val temp = File(dir, "$fileId.txt.part")
+        val temp = File(dir, target.name + ".part")
         try {
             client.downloadTo(fileId, temp, row.sizeBytes.takeIf { it > 0 })
         } catch (e: DriveException) {

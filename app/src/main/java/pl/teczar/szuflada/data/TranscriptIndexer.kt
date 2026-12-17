@@ -30,10 +30,16 @@ class TranscriptIndexer(
     suspend fun index(meetingId: String, force: Boolean = false): Int {
         val meeting = db.meetingDao().byId(meetingId) ?: return -1
         val txt = db.fileDao().one(meetingId, FileRole.TXT.name)
-        if (txt == null || txt.absent) {
+        if (txt == null) {
             db.segmentDao().clear(meetingId)
             settings.setIndexedMarker(meetingId, null)
             return 0
+        }
+        if (txt.absent) {
+            // Plik zniknął z folderu dnia, ale nie kasujemy indeksu: wiersz i segmenty zostają,
+            // a karta i tak ich nie pokaże (`hasTxt` wymaga `!absent`). Po przywróceniu pliku
+            // z kosza transkrypt wraca od razu, bez ponownego pobierania.
+            return db.segmentDao().list(meetingId).size
         }
         val marker = "${txt.driveFileId ?: txt.localPath ?: "-"}:${txt.version ?: txt.sizeBytes}"
         if (!force && settings.indexedMarker(meetingId) == marker) {

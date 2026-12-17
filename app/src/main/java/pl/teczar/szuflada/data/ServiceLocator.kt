@@ -31,6 +31,7 @@ object ServiceLocator {
             settings = Settings(appContext)
             TopicNotices.init(appContext)
             AudioCopies.init(appContext)
+            FileCandidates.init(appContext)
             drive = DriveRepository(appContext, db, settings)
             indexer = TranscriptIndexer(db, settings) { meetingId -> drive.readTxt(meetingId) }
             initialized = true

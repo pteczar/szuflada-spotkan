@@ -309,9 +309,13 @@ class LibraryScanner(
         val base = meeting.baseName
         if (base.isNullOrBlank()) return LinkResult(linkedByProperty, null, null)
         val pair = pair(scan.files).firstOrNull { normalizeBase(it.audio.name) == base }
-            ?: return LinkResult(false, null, null)
+        if (pair == null) {
+            pl.teczar.szuflada.data.FileCandidates.put(meeting.id, emptyList())
+            return LinkResult(false, null, null)
+        }
         var linked = linkedByProperty
         var message: String? = null
+        val candidates = ArrayList<pl.teczar.szuflada.data.FileCandidates.Candidate>()
         val txt = pair.txt
         if (txt != null) {
             val near = nearDuplicates(base, scan.files, DriveEntryKind.TXT)
@@ -320,18 +324,48 @@ class LibraryScanner(
                 message = "W folderze dnia są też pliki podobne do tego nagrania: " +
                     near.joinToString(", ") + ". Wybierz właściwy ręcznie."
             } else {
-                val result = linkFile(meeting, FileRole.TXT.name, txt, NameMode.CURRENT.name, quiet = true)
-                linked = linked || result.linked
-                message = message ?: result.message
+                val (didLink, refusal) = linkOrAsk(meeting, FileRole.TXT.name, txt, candidates)
+                linked = linked || didLink
+                message = message ?: refusal
             }
         }
         val pdf = pair.pdf
         if (pdf != null) {
-            val result = linkFile(meeting, FileRole.PDF.name, pdf, NameMode.CURRENT.name, quiet = true)
-            linked = linked || result.linked
-            message = message ?: result.message
+            val (didLink, refusal) = linkOrAsk(meeting, FileRole.PDF.name, pdf, candidates)
+            linked = linked || didLink
+            message = message ?: refusal
         }
+        // Kandydat do podmiany (stary plik nadal w folderze pod inną nazwą) trafia na kartę
+        // jako pytanie „Podmień / Zostaw”; skan nie podmienia po cichu.
+        pl.teczar.szuflada.data.FileCandidates.put(meeting.id, candidates)
         return LinkResult(linked, null, message)
+    }
+
+    /**
+     * Podpina plik do roli albo — gdy rola wskazuje na inny, wciąż istniejący plik —
+     * zapisuje go jako kandydata do podmiany (pytanie na karcie). Zwraca (podpięto, komunikat).
+     */
+    private suspend fun linkOrAsk(
+        meeting: MeetingEntity,
+        role: String,
+        file: DriveFile,
+        candidates: MutableList<pl.teczar.szuflada.data.FileCandidates.Candidate>
+    ): Pair<Boolean, String?> {
+        val existing = db.fileDao().one(meeting.id, role)
+        val mode = pl.teczar.szuflada.data.FileReplaceRule.decide(
+            existing?.driveFileId,
+            existing?.absent == true,
+            file.id
+        )
+        if (mode == pl.teczar.szuflada.data.FileReplaceRule.Mode.ASK) {
+            candidates += pl.teczar.szuflada.data.FileCandidates.Candidate(role, file.id, file.name)
+            pl.teczar.szuflada.rec.RecLog.event(
+                "link.candidate id=${meeting.id.take(8)} role=$role fid=${file.id.take(8)} name=${file.name}"
+            )
+            return false to null
+        }
+        val result = linkFile(meeting, role, file, NameMode.CURRENT.name, quiet = true)
+        return result.linked to result.message
     }
 
     /** Pliki „obok” tej samej nazwy bazowej: `… — druga`, `… (1)`, `…_v2`. */
@@ -394,24 +428,40 @@ class LibraryScanner(
         return linkFile(meeting, role, chosen, NameMode.CURRENT.name, quiet = false)
     }
 
+    /**
+     * Podmienia plik roli na wskazany plik z folderu dnia — wywoływane po „Podmień”
+     * człowieka (kandydat z [pl.teczar.szuflada.data.FileCandidates]). Stary plik na Dysku
+     * zostaje nietknięty.
+     */
+    suspend fun replaceRole(meeting: MeetingEntity, role: String, fileId: String): LinkResult {
+        val rootId = meeting.rootFolderId ?: settings.rootFolderId
+            ?: return LinkResult(false, null, "Nie wybrano folderu biblioteki.")
+        val scan = scanDay(meeting.localStartDate, rootId, meeting.dayFolderId, createIfMissing = false)
+        if (scan.dayFolderId == null) {
+            return LinkResult(false, null, "Folder dnia nie istnieje na Dysku.")
+        }
+        if (!scan.complete) {
+            return LinkResult(false, null, scan.message ?: "Nie udało się odczytać folderu dnia.")
+        }
+        val file = scan.files.firstOrNull { it.id == fileId }
+            ?: return LinkResult(false, null, "Pliku nie ma już w folderze dnia.")
+        val result = linkFile(meeting, role, file, NameMode.CURRENT.name, quiet = false, replaceExisting = true)
+        if (result.linked) pl.teczar.szuflada.data.FileCandidates.remove(meeting.id, role)
+        return result
+    }
+
     private suspend fun linkFile(
         meeting: MeetingEntity,
         role: String,
         file: DriveFile,
         nameMode: String,
-        quiet: Boolean
+        quiet: Boolean,
+        replaceExisting: Boolean = false
     ): LinkResult {
         val existing = db.fileDao().one(meeting.id, role)
         if (existing?.driveFileId == file.id) {
             db.fileDao().upsert(existing.copy(absent = false, version = file.version, displayName = file.name))
             return LinkResult(false, file.id, null)
-        }
-        if (existing?.driveFileId != null) {
-            return LinkResult(
-                false,
-                null,
-                "Spotkanie ma już inny plik w roli $role. Odłącz go przed połączeniem nowego."
-            )
         }
         val takenBy = db.fileDao().byDriveId(file.id).firstOrNull {
             it.role == role && it.meetingId != meeting.id
@@ -422,6 +472,39 @@ class LibraryScanner(
                 null,
                 "Ten plik jest już dołączony do innego spotkania. Jeden plik może mieć jedno przypisanie."
             )
+        }
+        if (existing?.driveFileId != null) {
+            // Podmiana roli na nowy plik jest dozwolona, gdy stary zniknął z folderu (absent)
+            // albo człowiek kliknął „Podmień”. Na Dysku nic nie kasujemy: stary plik usunął
+            // człowiek, a w wariancie „Podmień” nadal leży w folderze (np. przemianowany).
+            if (!replaceExisting && !existing.absent) {
+                return LinkResult(
+                    false,
+                    null,
+                    "Spotkanie ma już inny plik w roli $role. Odłącz go przed połączeniem nowego."
+                )
+            }
+            db.fileDao().upsert(
+                existing.copy(
+                    driveFileId = file.id,
+                    parentId = file.parents.firstOrNull() ?: existing.parentId,
+                    version = file.version,
+                    sizeBytes = file.sizeBytes ?: 0L,
+                    sha256 = null,
+                    localPath = null,
+                    nameMode = nameMode,
+                    displayName = file.name,
+                    linkedAt = System.currentTimeMillis(),
+                    verifiedAt = System.currentTimeMillis(),
+                    origin = "DRIVE",
+                    absent = false
+                )
+            )
+            pl.teczar.szuflada.rec.RecLog.event(
+                "link.replace id=${meeting.id.take(8)} role=$role old=${existing.driveFileId?.take(8)} " +
+                    "new=${file.id.take(8)} why=" + (if (replaceExisting) "user" else "absent")
+            )
+            return LinkResult(true, file.id, null)
         }
         db.fileDao().upsert(
             MeetingFileEntity(

@@ -47,6 +47,8 @@ data class MeetingUiState(
     val pickerFiles: List<pl.teczar.szuflada.drive.DriveFile> = emptyList(),
     /** Więcej niż jedno nagranie tego spotkania na Dysku — decyzja należy do użytkownika. */
     val audioCopies: List<pl.teczar.szuflada.data.AudioCopies.Copy> = emptyList(),
+    /** Nowy plik w folderze dnia dla roli zajętej innym, wciąż istniejącym plikiem. */
+    val fileCandidates: List<pl.teczar.szuflada.data.FileCandidates.Candidate> = emptyList(),
     /** Temat nadpisany stanem z innego urządzenia — z możliwością cofnięcia. */
     val topicNotice: pl.teczar.szuflada.data.TopicNotices.Notice? = null,
     /** Sesja Google wygasła — wysyłka wymaga ponownego połączenia, nie „Ponów”. */
@@ -147,6 +149,7 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
                 }
             },
             audioCopies = pl.teczar.szuflada.data.AudioCopies.get(meetingId),
+            fileCandidates = pl.teczar.szuflada.data.FileCandidates.get(meetingId),
             authExpired = expired
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MeetingUiState())
@@ -340,6 +343,39 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
     fun keepAudioCopies() {
         val copies = pl.teczar.szuflada.data.AudioCopies.get(meetingId)
         pl.teczar.szuflada.data.AudioCopies.dismiss(meetingId, copies)
+        noticeTick.value = noticeTick.value + 1
+    }
+
+    /** „Podmień”: rola przechodzi na plik z folderu dnia; stary plik zostaje na Dysku. */
+    fun replaceFileFromCandidate(candidate: pl.teczar.szuflada.data.FileCandidates.Candidate) {
+        if (transient.value.busy) return
+        viewModelScope.launch {
+            transient.value = transient.value.copy(busy = true)
+            runCatching {
+                val swapped = ServiceLocator.drive.replaceRoleWithFile(meetingId, candidate.role, candidate.fileId)
+                if (swapped) {
+                    pl.teczar.szuflada.data.FileCandidates.remove(meetingId, candidate.role)
+                    if (candidate.role == FileRole.TXT.name) {
+                        ServiceLocator.indexer.index(meetingId, force = true)
+                    }
+                }
+                transient.value = transient.value.copy(
+                    message = if (swapped) {
+                        "Podmieniono plik na: " + candidate.name
+                    } else {
+                        transient.value.message ?: "Nie udało się podmienić pliku."
+                    }
+                )
+            }.onFailure { transient.value = transient.value.copy(message = it.message) }
+            transient.value = transient.value.copy(busy = false)
+            noticeTick.value = noticeTick.value + 1
+        }
+    }
+
+    /** „Zostaw”: ten zestaw kandydatów nie wraca z pytaniem. */
+    fun dismissFileCandidates() {
+        val candidates = pl.teczar.szuflada.data.FileCandidates.get(meetingId)
+        pl.teczar.szuflada.data.FileCandidates.dismiss(meetingId, candidates)
         noticeTick.value = noticeTick.value + 1
     }
 
@@ -600,6 +636,8 @@ class MeetingViewModel(app: Application, private val meetingId: String) : Androi
             }
             runCatching {
                 ServiceLocator.drive.queue.enqueueAudioUpload(meetingId, path)
+                // Ręczne „Ponów wysyłkę” nie może czekać na backoff, który FAILED dostaje teraz od kolejki.
+                ServiceLocator.drive.queue.retryPendingNow(meetingId)
                 pl.teczar.szuflada.drive.DriveSyncScheduler.syncNow(getApplication())
                 transient.value = transient.value.copy(message = "Wysyłka została zlecona ponownie.")
             }.onFailure { transient.value = transient.value.copy(message = it.message) }

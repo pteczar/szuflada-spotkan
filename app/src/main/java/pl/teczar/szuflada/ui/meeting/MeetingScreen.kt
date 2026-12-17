@@ -265,6 +265,51 @@ fun MeetingScreen(
                     ) { Text("Zostaw obie") }
                 }
             }
+            // Nowy plik w folderze dnia dla roli, która ma inny, wciąż istniejący plik
+            // (np. stary przemianowany na „[STARA WERSJA] …”): pytamy, nigdy nie podmieniamy po cichu.
+            if (state.fileCandidates.isNotEmpty()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(SzufladaColors.Highlight)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        "W folderze dnia jest nowy plik",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    state.fileCandidates.forEach { candidate ->
+                        val roleName = if (candidate.role == FileRole.TXT.name) "transkrypt" else "notatka PDF"
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Nowy $roleName w folderze dnia",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    candidate.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 3
+                                )
+                            }
+                            TextButton(onClick = { vm.replaceFileFromCandidate(candidate) }) {
+                                Text("Podmień")
+                            }
+                        }
+                    }
+                    Text(
+                        "Stary plik zostaje na Dysku — podmieniamy tylko to, co pokazuje aplikacja.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    TextButton(
+                        onClick = { vm.dismissFileCandidates() },
+                        modifier = Modifier.align(Alignment.End)
+                    ) { Text("Zostaw") }
+                }
+            }
             state.message?.let { text ->
                 val notice = pl.teczar.szuflada.ui.components.noticeFor(text)
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -371,7 +416,8 @@ fun MeetingScreen(
                     onAddTxt = { vm.addTxt() }
                 )
                 else -> PdfTab(
-                    file = state.detail?.file(FileRole.PDF),
+                    // Nieobecny wiersz nie może renderować starej notatki (ta sama zasada co hasTxt).
+                    file = state.detail?.file(FileRole.PDF)?.takeUnless { it.absent },
                     onAddPdf = { vm.openPdfPicker() },
                     vm = vm
                 )

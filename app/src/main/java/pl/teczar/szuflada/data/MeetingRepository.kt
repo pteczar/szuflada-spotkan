@@ -43,8 +43,10 @@ data class MeetingDetail(
 ) {
     fun file(role: FileRole): MeetingFileEntity? = files.firstOrNull { it.role == role.name }
     val hasAudio: Boolean get() = file(FileRole.AUDIO) != null
-    val hasTxt: Boolean get() = file(FileRole.TXT) != null
-    val hasPdf: Boolean get() = file(FileRole.PDF) != null
+    // Wiersz pliku zostaje po usunięciu go z folderu (absent=true), ale karta nie może
+    // dalej pokazywać starej treści — lista używa tego samego filtra.
+    val hasTxt: Boolean get() = file(FileRole.TXT)?.absent == false
+    val hasPdf: Boolean get() = file(FileRole.PDF)?.absent == false
 }
 
 /** Odczyt i zapis stanu spotkań; operacje zdalne delegowane do warstwy Dysku. */
