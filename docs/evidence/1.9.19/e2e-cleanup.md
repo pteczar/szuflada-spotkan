@@ -56,4 +56,7 @@ All on the Moto, 1.9.19 (214), log `diag/rec.log`:
   (`20:23:21 topic.exec`, `20:23:37 state.write ver=25`, `20:23:39 state.pub … remoteTopic=Lina Sokol
   localTopic=Lina Sokol baseTopic=Lina Sokol`, `state.noop ver=25`). Drive file back to
   `2026-12-21_16-23_16-31 — Lina Sokol.m4a`; the BOOX card shows `Lina Sokol`, no banner.
+- Moto back on the bus, refresh 20:26:59: `import.renamed mid=call-20261221_161016 base=2026-12-21_16-23_16-31 — Lina Sokol`,
+  list shows `Lina Sokol`; a second refresh keeps it and no `notice.put` appears after the convergence
+  (last one 20:17:21).
 
