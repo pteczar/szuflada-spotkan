@@ -75,6 +75,8 @@ object RecordingRepository {
         when (RecordingRuntime.phase) {
             RecordingPhase.STARTING, RecordingPhase.RECORDING ->
                 return StartResult(false, "Nagrywanie już trwa.")
+            RecordingPhase.PAUSED ->
+                return StartResult(false, "Nagranie jest wstrzymane — wznów je zamiast zaczynać nowe.")
             RecordingPhase.STOPPING ->
                 return StartResult(false, "Trwa zapisywanie poprzedniego nagrania.")
             RecordingPhase.IDLE -> Unit
@@ -151,6 +153,30 @@ object RecordingRepository {
         }
     }
 
+    /** Wstrzymuje nagranie: ta sama sesja i dziennik, mikrofon zwolniony. */
+    fun pause(context: Context) {
+        val app = context.applicationContext
+        if (RecordingRuntime.phase != RecordingPhase.RECORDING) return
+        RecLog.event("pause.send", "phase=${RecordingRuntime.phase}")
+        val intent = Intent(app, RecordingService::class.java).apply {
+            action = RecordingIntents.ACTION_PAUSE
+        }
+        runCatching { app.startService(intent) }
+            .onFailure { Log.w("Szuflada", "Nie udało się przekazać pauzy do usługi", it) }
+    }
+
+    /** Wznawia nagranie po pauzie — dopisuje do tego samego dziennika. */
+    fun resume(context: Context) {
+        val app = context.applicationContext
+        if (RecordingRuntime.phase != RecordingPhase.PAUSED) return
+        RecLog.event("resume.send", "phase=${RecordingRuntime.phase}")
+        val intent = Intent(app, RecordingService::class.java).apply {
+            action = RecordingIntents.ACTION_RESUME
+        }
+        runCatching { app.startService(intent) }
+            .onFailure { Log.w("Szuflada", "Nie udało się przekazać wznowienia do usługi", it) }
+    }
+
     /** Ustawia pytanie o temat dla spotkania (używane także przez powiadomienie). */
     fun addTopic(meetingId: String) {
         if (meetingId.isBlank()) return
@@ -181,6 +207,10 @@ object RecordingRepository {
             override fun start(): StartResult = RecordingRepository.start(app)
 
             override fun stop() = RecordingRepository.stop(app)
+
+            override fun pause() = RecordingRepository.pause(app)
+
+            override fun resume() = RecordingRepository.resume(app)
 
             override fun addTopic(meetingId: String) = RecordingRepository.addTopic(meetingId)
         }

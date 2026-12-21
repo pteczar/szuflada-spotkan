@@ -10,7 +10,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Faza życia sesji — niezależna od stanu widocznego w UI. */
-internal enum class RecordingPhase { IDLE, STARTING, RECORDING, STOPPING }
+internal enum class RecordingPhase { IDLE, STARTING, RECORDING, PAUSED, STOPPING }
 
 /**
  * Stan procesu nagrywania współdzielony przez usługę, repozytorium i UI.
@@ -90,6 +90,7 @@ internal object RecordingRuntime {
                 phase = RecordingPhase.RECORDING
                 _state.value = _state.value.copy(
                     active = true,
+                    paused = false,
                     message = null,
                     error = null,
                     micAvailable = true
@@ -98,9 +99,42 @@ internal object RecordingRuntime {
         }
     }
 
+    /**
+     * Wstrzymuje bieżącą sesję: mikrofon zwolniony, dziennik zostaje na dysku.
+     * Czas [elapsedMs] to czas audio (bez pauzy) — licznik staje w miejscu.
+     */
+    fun markPaused(elapsedMs: Long) {
+        synchronized(this) {
+            if (phase != RecordingPhase.RECORDING) return
+            phase = RecordingPhase.PAUSED
+            _state.value = _state.value.copy(
+                active = false,
+                paused = true,
+                elapsedMs = elapsedMs,
+                message = "Nagranie wstrzymane"
+            )
+        }
+    }
+
+    /** Pauza → przygotowanie mikrofonu; ta sama sesja, ten sam dziennik. */
+    fun beginResume(context: Context, id: String): Boolean {
+        init(context)
+        synchronized(this) {
+            if (phase != RecordingPhase.PAUSED || meetingId != id) return false
+            phase = RecordingPhase.STARTING
+            _state.value = _state.value.copy(
+                active = false,
+                message = "Przygotowywanie mikrofonu…"
+            )
+            return true
+        }
+    }
+
     fun markStopping() {
         synchronized(this) {
-            if (phase == RecordingPhase.STARTING || phase == RecordingPhase.RECORDING) {
+            if (phase == RecordingPhase.STARTING || phase == RecordingPhase.RECORDING ||
+                phase == RecordingPhase.PAUSED
+            ) {
                 phase = RecordingPhase.STOPPING
             }
             _state.value = _state.value.copy(

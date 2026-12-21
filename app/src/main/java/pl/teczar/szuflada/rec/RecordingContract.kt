@@ -11,6 +11,8 @@ data class RecordingUiState(
     val elapsedMs: Long = 0,
     val micAvailable: Boolean = true,
     val interrupted: Boolean = false,
+    /** Nagranie wstrzymane (pauza): mikrofon zwolniony, dziennik czeka na wznowienie. */
+    val paused: Boolean = false,
     val message: String? = null,
     val error: String? = null
 )
@@ -31,5 +33,7 @@ interface RecordingController {
     val state: StateFlow<RecordingUiState>
     fun start(): StartResult
     fun stop()
+    fun pause()
+    fun resume()
     fun addTopic(meetingId: String)
 }

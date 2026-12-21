@@ -46,6 +46,11 @@ class RecordingService : Service() {
     private val startSubmitted = AtomicBoolean(false)
     private val stopping = AtomicBoolean(false)
     private val tickerRunning = AtomicBoolean(false)
+    private val pausing = AtomicBoolean(false)
+
+    /** Następny start silnika dopisuje do istniejącego dziennika (wznowienie po pauzie). */
+    @Volatile
+    private var appendOnStart = false
 
     private var engine: RecordingEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -79,6 +84,8 @@ class RecordingService : Service() {
         when (intent.action) {
             RecordingIntents.ACTION_START -> handleStart(intent)
             RecordingIntents.ACTION_STOP -> handleStop()
+            RecordingIntents.ACTION_PAUSE -> handlePause()
+            RecordingIntents.ACTION_RESUME -> handleResume()
             RecordingIntents.ACTION_ADD_TOPIC -> {
                 intent.getStringExtra(RecordingIntents.EXTRA_MEETING_ID)?.let {
                     RecordingRuntime.setPendingTopic(this, it)
@@ -129,6 +136,8 @@ class RecordingService : Service() {
             // Nowa sesja — ewentualne flagi poprzedniej nie mogą blokować startu.
             startSubmitted.set(false)
             stopping.set(false)
+            pausing.set(false)
+            appendOnStart = false
             interruptionFlag = false
             interruptionReason = null
             lastNotifiedMinute = -1L
@@ -200,6 +209,71 @@ class RecordingService : Service() {
         requestFinalize(reason = null, interrupted = false)
     }
 
+    /**
+     * Wstrzymanie: zatrzymuje silnik (mikrofon i kodek zwolnione), ale NIE finalizuje
+     * nagrania — dziennik czeka na wznowienie (`ACTION_RESUME`).
+     */
+    private fun handlePause() {
+        val phase = RecordingRuntime.phase
+        val id = currentMeetingId ?: RecordingRuntime.meetingId
+        RecLog.event("pause.request", "id=${id ?: "-"} phase=$phase")
+        if (phase != RecordingPhase.RECORDING) return
+        if (!pausing.compareAndSet(false, true)) return
+        val elapsed = engine?.elapsedMs() ?: RecordingRuntime.state.value.elapsedMs
+        worker.execute {
+            val recorder = engine
+            runCatching {
+                recorder?.requestStop()
+                recorder?.awaitFinished(PAUSE_TIMEOUT_MS)
+            }
+            engine = null
+            tickerRunning.set(false)
+            releaseRecordingResources()
+            RecordingRuntime.markPaused(elapsed)
+            RecLog.event("pause.done", "id=${id ?: "-"} elapsed=$elapsed")
+            mainHandler.post {
+                runCatching {
+                    val notif = RecordingNotifier.paused(this@RecordingService, id, elapsed)
+                    NotificationManagerCompat.from(this@RecordingService)
+                        .notify(RecordingNotifier.ONGOING_ID, notif)
+                }
+            }
+        }
+    }
+
+    /** Wznowienie po pauzie: ta sama sesja, ten sam dziennik (dopisywanie ramek). */
+    private fun handleResume() {
+        val phase = RecordingRuntime.phase
+        val id = currentMeetingId ?: RecordingRuntime.meetingId
+        RecLog.event("resume.request", "id=${id ?: "-"} phase=$phase")
+        if (phase != RecordingPhase.PAUSED || id == null) return
+        if (destroying) return
+        if (!RecordingRuntime.beginResume(this, id)) return
+        pausing.set(false)
+        stopping.set(false)
+        startSubmitted.set(false)
+        appendOnStart = true
+        val notification = RecordingNotifier.ongoing(
+            this,
+            id,
+            RecordingRuntime.state.value.elapsedMs,
+            starting = true
+        )
+        if (!startInForeground(notification)) {
+            failStart("System nie pozwolił wznowić nagrywania w tle.", micAvailable = false)
+            return
+        }
+        startTicker()
+        if (startSubmitted.compareAndSet(false, true)) {
+            worker.execute {
+                runCatching { doStart() }.onFailure {
+                    Log.e("Szuflada", "Nieoczekiwany błąd wznowienia nagrywania", it)
+                    failStart("Nie udało się wznowić nagrywania.", micAvailable = false)
+                }
+            }
+        }
+    }
+
     private fun doStart() {
         if (destroying) return
         val id = currentMeetingId
@@ -247,8 +321,10 @@ class RecordingService : Service() {
             startedAtUtcMs = startedAtUtcMs,
             zoneId = zoneId,
             accountId = settings.accountId,
-            rootFolderId = settings.rootFolderId
+            rootFolderId = settings.rootFolderId,
+            append = appendOnStart
         )
+        appendOnStart = false
         engine = recorder
 
         val started = recorder.start()
@@ -310,7 +386,8 @@ class RecordingService : Service() {
             return
         }
         val recorder = engine
-        if (recorder == null) {
+        val paused = RecordingRuntime.state.value.paused
+        if (recorder == null && !paused) {
             val journal = RecordingStorage.journalFile(this, meetingId)
             if (!journal.isFile || journal.length() <= 0L) {
                 // Stop dotarł przed otwarciem mikrofonu — nie ma czego zapisywać.
@@ -328,17 +405,19 @@ class RecordingService : Service() {
             return
         }
 
-        RecLog.event("finalize.engineStop", "id=$meetingId")
-        recorder.requestStop()
-        if (!recorder.awaitFinished(FINALIZE_TIMEOUT_MS)) {
-            RecLog.event("finalize.engineTimeout", "id=$meetingId")
-            publishFailure(
-                "Nie udało się zatrzymać mikrofonu. Nagranie robocze zachowano do odzyskania."
-            )
-            return
+        if (recorder != null) {
+            RecLog.event("finalize.engineStop", "id=$meetingId")
+            recorder.requestStop()
+            if (!recorder.awaitFinished(FINALIZE_TIMEOUT_MS)) {
+                RecLog.event("finalize.engineTimeout", "id=$meetingId")
+                publishFailure(
+                    "Nie udało się zatrzymać mikrofonu. Nagranie robocze zachowano do odzyskania."
+                )
+                return
+            }
         }
 
-        val result = recorder.resultOrNull()
+        val result = recorder?.resultOrNull()
         val meta = RecordingMeta.read(RecordingStorage.metaFile(this, meetingId))
             ?: buildMetaFromResult(meetingId, result)
         if (meta == null) {
@@ -749,6 +828,7 @@ class RecordingService : Service() {
 
     companion object {
         private const val FINALIZE_TIMEOUT_MS = 20_000L
+        private const val PAUSE_TIMEOUT_MS = 15_000L
         private const val SILENCE_RECHECK_MS = 2_000L
     }
 }

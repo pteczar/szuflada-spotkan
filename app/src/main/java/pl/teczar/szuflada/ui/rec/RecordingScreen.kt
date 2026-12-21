@@ -33,13 +33,21 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import pl.teczar.szuflada.rec.RecordingUiState
 import pl.teczar.szuflada.ui.components.MetaText
+import pl.teczar.szuflada.ui.components.PauseAction
+import pl.teczar.szuflada.ui.components.ResumeAction
 import pl.teczar.szuflada.ui.components.StopAction
 import pl.teczar.szuflada.ui.library.formatDuration
 import pl.teczar.szuflada.ui.theme.SzufladaColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecordingScreen(state: RecordingUiState, onBack: () -> Unit, onStop: () -> Unit) {
+fun RecordingScreen(
+    state: RecordingUiState,
+    onBack: () -> Unit,
+    onStop: () -> Unit,
+    onPause: () -> Unit = {},
+    onResume: () -> Unit = {}
+) {
     val context = LocalContext.current
     val notificationsEnabled = remember {
         NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -79,6 +87,12 @@ fun RecordingScreen(state: RecordingUiState, onBack: () -> Unit, onStop: () -> U
                 )
             )
             MetaText("Od ${state.startedAtLocal} · mikrofon urządzenia")
+            if (state.paused) {
+                Text(
+                    "Nagranie wstrzymane — mikrofon zwolniony, wznowienie dopisuje do tego samego pliku.",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+            }
             // A01: bez zgody na powiadomienia pasek nie pokaże nagrywania, więc „Stop” z paska
             // nie zadziała. Mówimy to wprost i dajemy skrót do ustawień, zamiast milczeć.
             if (!notificationsEnabled) {
@@ -122,6 +136,12 @@ fun RecordingScreen(state: RecordingUiState, onBack: () -> Unit, onStop: () -> U
                 },
                 style = MaterialTheme.typography.bodyLarge
             )
+            Spacer(Modifier.height(8.dp))
+            if (state.paused) {
+                ResumeAction(onResume)
+            } else {
+                PauseAction(onPause)
+            }
             Spacer(Modifier.height(8.dp))
             StopAction(onStop)
             Spacer(Modifier.height(24.dp))

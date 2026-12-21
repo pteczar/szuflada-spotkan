@@ -609,7 +609,9 @@ private fun AppRoot(
         Screen.Recording -> RecordingScreen(
             state = recording,
             onBack = { onNavigate(Screen.Library) },
-            onStop = onRecordStop
+            onStop = onRecordStop,
+            onPause = { RecordingRepository.pause(activity) },
+            onResume = { RecordingRepository.resume(activity) }
         )
     }
 }

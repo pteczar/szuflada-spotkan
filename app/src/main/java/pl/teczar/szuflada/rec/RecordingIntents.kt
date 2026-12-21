@@ -8,6 +8,8 @@ object RecordingIntents {
 
     const val ACTION_START = "pl.teczar.szuflada.rec.action.START"
     const val ACTION_STOP = "pl.teczar.szuflada.rec.action.STOP"
+    const val ACTION_PAUSE = "pl.teczar.szuflada.rec.action.PAUSE"
+    const val ACTION_RESUME = "pl.teczar.szuflada.rec.action.RESUME"
     const val ACTION_ADD_TOPIC = "pl.teczar.szuflada.rec.action.ADD_TOPIC"
 
     /** Identyfikator spotkania; ten sam klucz czyta UI z intencji otwierającej ekran. */

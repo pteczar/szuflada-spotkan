@@ -30,7 +30,9 @@ internal class RecordingEngine(
     private val startedAtUtcMs: Long,
     private val zoneId: String,
     private val accountId: String?,
-    private val rootFolderId: String?
+    private val rootFolderId: String?,
+    /** Wznowienie po pauzie: dopisujemy do istniejącego dziennika zamiast kasować sesję. */
+    private val append: Boolean = false
 ) {
 
     data class CaptureResult(
@@ -115,13 +117,20 @@ internal class RecordingEngine(
                 outputChannels = channels
 
                 val dir = RecordingStorage.sessionDir(context, meetingId)
-                if (dir.exists()) dir.deleteRecursively()
+                // Wznowienie po pauzie dopisuje do tego samego dziennika — sesji nie kasujemy.
+                if (dir.exists() && !append) dir.deleteRecursively()
                 if (!dir.mkdirs() && !dir.isDirectory) {
                     throw IllegalStateException("Nie można utworzyć katalogu nagrania")
                 }
                 val journalFile = File(dir, "frame.log")
                 metaFile = File(dir, "meta.json")
-                journal = FrameJournal(journalFile)
+                val seeded = if (append) JournalReader.truncateIncompleteTail(journalFile) else null
+                journal = FrameJournal(journalFile).also { sink ->
+                    if (seeded != null) {
+                        sink.seed(seeded.frameCount, seeded.completeBytes)
+                        totalSamples = seeded.frameCount * Adts.SAMPLES_PER_FRAME
+                    }
+                }
                 writeMeta(force = true, completed = false)
 
                 isRunning = true
@@ -141,7 +150,8 @@ internal class RecordingEngine(
                 runCatching { record?.release() }
                 runCatching { encoder?.stop() }
                 runCatching { encoder?.release() }
-                runCatching { RecordingStorage.sessionDir(context, meetingId).deleteRecursively() }
+                // Przy wznowieniu katalog z dziennikiem zostaje — nie tracimy dotychczasowego nagrania.
+                if (!append) runCatching { RecordingStorage.sessionDir(context, meetingId).deleteRecursively() }
                 audioRecord = null
                 codec = null
             }

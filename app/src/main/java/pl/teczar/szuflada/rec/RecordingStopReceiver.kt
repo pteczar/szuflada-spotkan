@@ -12,7 +12,10 @@ import android.content.Intent
 class RecordingStopReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != RecordingIntents.ACTION_STOP) return
-        RecordingRepository.stop(context)
+        when (intent.action) {
+            RecordingIntents.ACTION_STOP -> RecordingRepository.stop(context)
+            RecordingIntents.ACTION_PAUSE -> RecordingRepository.pause(context)
+            RecordingIntents.ACTION_RESUME -> RecordingRepository.resume(context)
+        }
     }
 }

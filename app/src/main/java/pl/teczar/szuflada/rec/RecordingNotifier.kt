@@ -29,6 +29,8 @@ internal object RecordingNotifier {
     private const val REQUEST_CONTENT = 5101
     private const val REQUEST_STOP = 5102
     private const val REQUEST_TOPIC = 5103
+    private const val REQUEST_PAUSE = 5104
+    private const val REQUEST_RESUME = 5105
 
     fun createChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -73,6 +75,11 @@ internal object RecordingNotifier {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentIntent(context, meetingId, openTopic = false))
             .addAction(
+                android.R.drawable.ic_media_pause,
+                "Wstrzymaj",
+                broadcastIntent(context, RecordingIntents.ACTION_PAUSE, REQUEST_PAUSE)
+            )
+            .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "Stop",
                 stopIntent(context)
@@ -81,6 +88,31 @@ internal object RecordingNotifier {
                 android.R.drawable.ic_menu_edit,
                 "Dodaj temat",
                 topicIntent(context, meetingId)
+            )
+        return builder.build()
+    }
+
+    /** Pauza: chronometr nie tyka, czas audio zamrożony w treści; akcje „Wznów” i „Stop”. */
+    fun paused(context: Context, meetingId: String?, elapsedMs: Long): Notification {
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Nagranie wstrzymane")
+            .setContentText("Pauza · ${formatDuration(elapsedMs)}")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(contentIntent(context, meetingId, openTopic = false))
+            .addAction(
+                android.R.drawable.ic_media_play,
+                "Wznów",
+                broadcastIntent(context, RecordingIntents.ACTION_RESUME, REQUEST_RESUME)
+            )
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop",
+                stopIntent(context)
             )
         return builder.build()
     }
@@ -168,6 +200,18 @@ internal object RecordingNotifier {
         return PendingIntent.getBroadcast(
             context,
             REQUEST_STOP,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun broadcastIntent(context: Context, action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(context, RecordingStopReceiver::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

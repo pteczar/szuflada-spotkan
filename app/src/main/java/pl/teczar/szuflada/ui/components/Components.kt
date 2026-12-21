@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -223,6 +225,38 @@ fun StopAction(onClick: () -> Unit, modifier: Modifier = Modifier) {
         Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text("Stop", style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+fun PauseAction(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 56.dp),
+        shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(2.dp, SzufladaColors.Ink),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = SzufladaColors.Ink),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
+    ) {
+        Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Wstrzymaj", style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+fun ResumeAction(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 56.dp),
+        shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(2.dp, SzufladaColors.Ink),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = SzufladaColors.Ink),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
+    ) {
+        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Wznów nagrywanie", style = MaterialTheme.typography.labelLarge)
     }
 }
 

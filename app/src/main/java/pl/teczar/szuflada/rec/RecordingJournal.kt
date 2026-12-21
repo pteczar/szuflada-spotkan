@@ -255,6 +255,15 @@ internal class FrameJournal(private val file: File) : Closeable {
     var byteCount: Long = 0L
         private set
 
+    /**
+     * Wznowienie dopisywania do istniejącego dziennika: liczniki startują od tego,
+     * co już zapisano (bez tego `frameCount` liczyłby tylko nowy fragment).
+     */
+    fun seed(frames: Long, bytes: Long) {
+        frameCount = frames
+        byteCount = bytes
+    }
+
     fun append(frame: ByteArray) {
         stream.write(frame)
         byteCount += frame.size
