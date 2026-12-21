@@ -86,7 +86,7 @@ class DriveRepository(
     private val appData: AppDataStore = AppDataStore(appContext, client, db, settings)
 
     /** Pobiera stan z Dysku przed wysyłką — kolejka musi scalać na świeżych danych. */
-    suspend fun pullState() { appData.applyToLocal() }
+    suspend fun pullState(): AppDataStore.ApplyReport = appData.applyToLocal()
 
     /**
      * Przenosi wskazaną kopię nagrania do kosza. Wywoływane wyłącznie z decyzji użytkownika

@@ -211,7 +211,19 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             _syncing.value = true
             val message = try {
                 val report = ServiceLocator.drive.importFromDrive()
+                // Import sam nie odświeża dokumentów stanu. Nazwa wzięta z pliku na Dysku
+                // (import.renamed) trafiała do tematu, ale baza scalania zostawała stara —
+                // następna miejscowa zmiana tematu wyglądała jak „oboje zmienili” i kończyła
+                // się konfliktem. Pull po imporcie domyka bazę do stanu z Dysku.
+                val pulled = runCatching { ServiceLocator.drive.pullState() }
+                    .onFailure { pl.teczar.szuflada.rec.RecLog.event("state.pull.fail " + (it.message ?: "-")) }
+                    .getOrNull()
+                val conflicts = pulled?.conflicts ?: 0
                 when {
+                    conflicts > 0 ->
+                        "Odświeżono. $conflicts " +
+                            "${plural(conflicts, "spotkanie ma", "spotkania mają", "spotkań ma")}" +
+                            " konflikt do rozstrzygnięcia."
                     // Ukryte/odkryte wpisy to realna zmiana — „Biblioteka jest aktualna”
                     // przy znikających spotkaniach było mylące.
                     report.hidden > 0 && report.imported == 0 ->
