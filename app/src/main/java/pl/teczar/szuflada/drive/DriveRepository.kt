@@ -762,19 +762,38 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
                         // Spotkanie znane, ale nazwa mogła się zmienić na innym urządzeniu.
                         // Tożsamość trzyma `mid`, więc tu tylko dosynchronizowujemy nazwę.
                         val remoteTopic = pl.teczar.szuflada.text.NameBuilder.topicFromBase(base)
-                        if (knownByMid.baseName != base || knownByMid.dayFolderId != day.id ||
-                            (remoteTopic != null && remoteTopic != knownByMid.topic)
-                        ) {
-                            db.meetingDao().update(
-                                knownByMid.copy(
-                                    baseName = base,
-                                    dayFolderId = day.id,
-                                    topic = remoteTopic ?: knownByMid.topic,
-                                    topicMode = if (remoteTopic != null) "MANUAL" else knownByMid.topicMode,
-                                    updatedAt = System.currentTimeMillis()
+                        // Zmiana nazwy wisi w kolejce → nazwa na Dysku jest jeszcze stara.
+                        // Nadpisanie tematu z pliku cofnęłoby ją, a plan APPLY_TOPIC policzyłby
+                        // nazwę z cofniętego tematu i nic by nie przemianował.
+                        val pendingRename = runCatching {
+                            db.operationDao().pendingTopicRenames(knownByMid.id) > 0
+                        }.getOrDefault(false)
+                        when (ImportRenameRule.decide(
+                            pendingRename = pendingRename,
+                            knownBase = knownByMid.baseName,
+                            knownDayFolderId = knownByMid.dayFolderId,
+                            knownTopic = knownByMid.topic,
+                            remoteBase = base,
+                            remoteDayFolderId = day.id,
+                            remoteTopic = remoteTopic
+                        )) {
+                            ImportRenameRule.Decision.APPLY -> {
+                                db.meetingDao().update(
+                                    knownByMid.copy(
+                                        baseName = base,
+                                        dayFolderId = day.id,
+                                        topic = remoteTopic ?: knownByMid.topic,
+                                        topicMode = if (remoteTopic != null)
+                                            pl.teczar.szuflada.data.TopicMode.USER.name
+                                        else knownByMid.topicMode,
+                                        updatedAt = System.currentTimeMillis()
+                                    )
                                 )
-                            )
-                            RecLog.event("import.renamed", "mid=$remoteMid base=$base")
+                                RecLog.event("import.renamed", "mid=$remoteMid base=$base")
+                            }
+                            ImportRenameRule.Decision.DAY_FOLDER_ONLY ->
+                                db.meetingDao().update(knownByMid.copy(dayFolderId = day.id))
+                            ImportRenameRule.Decision.NONE -> Unit
                         }
                     }
                     // Pliki bez `mid` (starsze) rozpoznajemy po identyfikatorze na Dysku.
@@ -827,7 +846,8 @@ suspend fun trashLibraryFolder(entry: FolderEntry, typedName: String): String? =
                             localStartDate = day.name,
                             durationMs = durationMs.coerceAtLeast(0L),
                             topic = pl.teczar.szuflada.text.NameBuilder.topicFromBase(base),
-                            topicMode = if (pl.teczar.szuflada.text.NameBuilder.topicFromBase(base) != null) "MANUAL" else "NONE",
+                            topicMode = if (pl.teczar.szuflada.text.NameBuilder.topicFromBase(base) != null)
+                                pl.teczar.szuflada.data.TopicMode.USER.name else "NONE",
                             interrupted = false,
                             createdAt = now,
                             updatedAt = now,

@@ -239,12 +239,19 @@ internal object DriveNames {
         // i wracała przy każdej wysyłce, cofając świeżą zmianę na Dysku — więc gdy temat ustawił
         // człowiek, liczy się temat, a nie stara nazwa bazowa.
         val stored = meeting.baseName?.takeIf { it.isNotBlank() }
-        return if (meeting.topicMode == pl.teczar.szuflada.data.TopicMode.USER.name && !meeting.topic.isNullOrBlank()) {
+        // „MANUAL” to wartość zapisywana przez starsze buildy (nie ma jej w enumie TopicMode).
+        // Traktujemy ją jak USER, żeby wiersze z tamtych importów też liczyły nazwę z tematu.
+        val userTopic = meeting.topicMode == pl.teczar.szuflada.data.TopicMode.USER.name ||
+            meeting.topicMode == LEGACY_TOPIC_MODE
+        return if (userTopic && !meeting.topic.isNullOrBlank()) {
             fromTopic
         } else {
             stored ?: fromTopic
         }
     }
+
+    /** Zabytek: stary import zapisywał `topicMode = "MANUAL"` — dziś to `TopicMode.USER`. */
+    const val LEGACY_TOPIC_MODE = "MANUAL"
 
     fun fileName(baseName: String, role: String): String =
         pl.teczar.szuflada.text.NameBuilder.fileName(baseName, role)
