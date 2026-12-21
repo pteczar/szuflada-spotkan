@@ -31,6 +31,7 @@ internal object RecordingNotifier {
     private const val REQUEST_TOPIC = 5103
     private const val REQUEST_PAUSE = 5104
     private const val REQUEST_RESUME = 5105
+    private const val REQUEST_CANCEL_AUTO = 5106
 
     fun createChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -191,6 +192,34 @@ internal object RecordingNotifier {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    /**
+     * Połączenie telefoniczne: nagranie wstrzymane w oczekiwaniu na koniec rozmowy.
+     * Akcje „Nie wznawiaj” (zostaje pauza ręczna) i „Zakończ”.
+     */
+    fun pausedCall(context: Context, meetingId: String?, elapsedMs: Long): Notification {
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Rozmowa telefoniczna — nagranie wstrzymane")
+            .setContentText("Wznawiamy automatycznie po zakończeniu rozmowy · ${formatDuration(elapsedMs)}")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(contentIntent(context, meetingId, openTopic = false))
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Nie wznawiaj",
+                broadcastIntent(context, RecordingIntents.ACTION_CANCEL_AUTO, REQUEST_CANCEL_AUTO)
+            )
+            .addAction(
+                android.R.drawable.ic_media_pause,
+                "Zakończ",
+                stopIntent(context)
+            )
+        return builder.build()
     }
 
     private fun stopIntent(context: Context): PendingIntent {

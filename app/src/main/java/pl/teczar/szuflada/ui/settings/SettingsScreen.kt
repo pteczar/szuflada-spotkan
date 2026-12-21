@@ -110,6 +110,38 @@ fun SettingsScreen(
                         "Stan: nie sparowano — uzbrojenie po reinstalacji wymaga komputera."
                 )
                 SecondaryAction("Parowanie z telefonem", onOpenPairing)
+
+                // Auto-wznowienie po rozmowie telefonicznej (#29) — domyślnie włączone.
+                var autoResumeAfterCall by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(
+                        runCatching { ServiceLocator.settings.autoResumeAfterCall }.getOrDefault(true)
+                    )
+                }
+                Text("Połączenie telefoniczne", style = MaterialTheme.typography.bodyLarge)
+                MetaText(
+                    "Gdy zadzwoni telefon, nagranie wstrzyma się i po rozmowie wznowi się samo — " +
+                        "to samo spotkanie, jeden plik."
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        true to "Wznawiaj po rozmowie",
+                        false to "Nie wznawiaj po rozmowie"
+                    ).forEach { (value, label) ->
+                        val onClick: () -> Unit = {
+                            autoResumeAfterCall = value
+                            runCatching { ServiceLocator.settings.autoResumeAfterCall = value }
+                            Unit
+                        }
+                        if (value == autoResumeAfterCall) {
+                            PrimaryAction(label, onClick)
+                        } else {
+                            SecondaryAction(label, onClick)
+                        }
+                    }
+                }
             }
 
             Text("Pomoc", style = MaterialTheme.typography.titleMedium)

@@ -16,6 +16,7 @@ class RecordingStopReceiver : BroadcastReceiver() {
             RecordingIntents.ACTION_STOP -> RecordingRepository.stop(context)
             RecordingIntents.ACTION_PAUSE -> RecordingRepository.pause(context)
             RecordingIntents.ACTION_RESUME -> RecordingRepository.resume(context)
+            RecordingIntents.ACTION_CANCEL_AUTO -> RecordingRepository.cancelAutoResume(context)
         }
     }
 }

@@ -177,6 +177,18 @@ object RecordingRepository {
             .onFailure { Log.w("Szuflada", "Nie udało się przekazać wznowienia do usługi", it) }
     }
 
+    /** „Nie wznawiaj”: anuluje oczekujące auto-wznowienie po rozmowie (zostaje pauza ręczna). */
+    fun cancelAutoResume(context: Context) {
+        val app = context.applicationContext
+        if (RecordingRuntime.phase != RecordingPhase.PAUSED) return
+        RecLog.event("call.cancelAuto.send", "phase=${RecordingRuntime.phase}")
+        val intent = Intent(app, RecordingService::class.java).apply {
+            action = RecordingIntents.ACTION_CANCEL_AUTO
+        }
+        runCatching { app.startService(intent) }
+            .onFailure { Log.w("Szuflada", "Nie udało się anulować auto-wznowienia", it) }
+    }
+
     /** Ustawia pytanie o temat dla spotkania (używane także przez powiadomienie). */
     fun addTopic(meetingId: String) {
         if (meetingId.isBlank()) return

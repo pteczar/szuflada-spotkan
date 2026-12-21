@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -52,6 +53,12 @@ class RecordingService : Service() {
     @Volatile
     private var appendOnStart = false
 
+    /** Czekamy na koniec rozmowy telefonicznej (pauza z powodem CALL, #29). */
+    private val callPause = AtomicBoolean(false)
+    private var callPausedAtMs = 0L
+    private var callNormalSinceMs = 0L
+    private var callResumeAttempts = 0
+
     private var engine: RecordingEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var audioManager: AudioManager? = null
@@ -86,6 +93,7 @@ class RecordingService : Service() {
             RecordingIntents.ACTION_STOP -> handleStop()
             RecordingIntents.ACTION_PAUSE -> handlePause()
             RecordingIntents.ACTION_RESUME -> handleResume()
+            RecordingIntents.ACTION_CANCEL_AUTO -> handleCancelAutoResume()
             RecordingIntents.ACTION_ADD_TOPIC -> {
                 intent.getStringExtra(RecordingIntents.EXTRA_MEETING_ID)?.let {
                     RecordingRuntime.setPendingTopic(this, it)
@@ -138,6 +146,8 @@ class RecordingService : Service() {
             stopping.set(false)
             pausing.set(false)
             appendOnStart = false
+            callResumeAttempts = 0
+            stopCallWatch()
             interruptionFlag = false
             interruptionReason = null
             lastNotifiedMinute = -1L
@@ -233,7 +243,11 @@ class RecordingService : Service() {
             RecLog.event("pause.done", "id=${id ?: "-"} elapsed=$elapsed")
             mainHandler.post {
                 runCatching {
-                    val notif = RecordingNotifier.paused(this@RecordingService, id, elapsed)
+                    val notif = if (callPause.get()) {
+                        RecordingNotifier.pausedCall(this@RecordingService, id, elapsed)
+                    } else {
+                        RecordingNotifier.paused(this@RecordingService, id, elapsed)
+                    }
                     NotificationManagerCompat.from(this@RecordingService)
                         .notify(RecordingNotifier.ONGOING_ID, notif)
                 }
@@ -587,6 +601,7 @@ class RecordingService : Service() {
         RecLog.event("service.complete", "id=$meetingId interrupted=$interrupted")
         tickerRunning.set(false)
         mainHandler.removeCallbacks(ticker)
+        stopCallWatch()
         releaseRecordingResources()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         RecordingNotifier.finished(this, meetingId, interrupted)
@@ -598,6 +613,7 @@ class RecordingService : Service() {
         stopping.set(true)
         tickerRunning.set(false)
         mainHandler.removeCallbacks(ticker)
+        stopCallWatch()
         releaseRecordingResources()
         RecordingRuntime.finishFailure(this, reason, micAvailable)
         mainHandler.post {
@@ -609,6 +625,7 @@ class RecordingService : Service() {
 
     private fun publishFailure(message: String) {
         RecLog.event("failure", message)
+        stopCallWatch()
         RecordingRuntime.finishFailure(this, message)
         mainHandler.post {
             tickerRunning.set(false)
@@ -658,14 +675,124 @@ class RecordingService : Service() {
         }
     }
 
+    private fun hasTelephonyFeature(): Boolean =
+        runCatching { packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) }
+            .getOrDefault(false)
+
+    private fun isCallMode(mode: Int): Boolean =
+        mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+
+    private fun currentAudioMode(): Int =
+        runCatching { audioManager?.mode }.getOrNull() ?: AudioManager.MODE_NORMAL
+
+    private fun autoResumeAfterCallEnabled(): Boolean =
+        runCatching { ServiceLocator.settings.autoResumeAfterCall }.getOrDefault(true)
+
+    /** Auto-pauza po rozmowie tylko na telefonie (BOOX nie ma telefonii) i gdy włączona w Ustawieniach. */
+    private fun callAutoPauseAllowed(): Boolean =
+        hasTelephonyFeature() && autoResumeAfterCallEnabled()
+
+    private fun callAutoPausePossible(): Boolean =
+        callAutoPauseAllowed() && callResumeAttempts < CallAutoResumeRule.MAX_ATTEMPTS
+
     private fun checkAudioMode() {
-        val mode = runCatching { audioManager?.mode }.getOrDefault(AudioManager.MODE_NORMAL)
-        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
+        if (!isCallMode(currentAudioMode())) return
+        if (callAutoPausePossible()) {
+            beginCallPause()
+        } else {
             requestFinalize(
                 "Połączenie telefoniczne przerwało nagrywanie. Zapisano dotychczasową część.",
                 interrupted = true
             )
         }
+    }
+
+    /** Wstrzymuje nagranie zamiast je kończyć — po rozmowie wznowi tę samą sesję (#29). */
+    private fun beginCallPause() {
+        if (RecordingRuntime.phase != RecordingPhase.RECORDING) return
+        if (!callPause.compareAndSet(false, true)) return
+        callPausedAtMs = SystemClock.elapsedRealtime()
+        callNormalSinceMs = 0L
+        RecLog.event("call.pause", "id=${currentMeetingId ?: "-"} attempts=$callResumeAttempts")
+        handlePause()
+        mainHandler.postDelayed(callWatcher, CallAutoResumeRule.POLL_MS)
+    }
+
+    private val callWatcher = object : Runnable {
+        override fun run() {
+            if (!callPause.get()) return
+            val now = SystemClock.elapsedRealtime()
+            val inCall = isCallMode(currentAudioMode())
+            if (inCall) {
+                callNormalSinceMs = 0L
+            } else if (callNormalSinceMs == 0L) {
+                callNormalSinceMs = now
+            }
+            val normalMs = if (callNormalSinceMs == 0L) 0L else now - callNormalSinceMs
+            val action = CallAutoResumeRule.decide(
+                paused = RecordingRuntime.phase == RecordingPhase.PAUSED,
+                inCall = inCall,
+                waitedMs = now - callPausedAtMs,
+                normalMs = normalMs,
+                attempts = callResumeAttempts
+            )
+            when (action) {
+                CallAutoResumeRule.Action.WAIT ->
+                    mainHandler.postDelayed(this, CallAutoResumeRule.POLL_MS)
+                CallAutoResumeRule.Action.RESUME -> autoResumeAfterCall()
+                CallAutoResumeRule.Action.GIVE_UP -> giveUpCallWait()
+                CallAutoResumeRule.Action.STOP_WAITING -> callPause.set(false)
+            }
+        }
+    }
+
+    private fun autoResumeAfterCall() {
+        if (RecordingRuntime.phase != RecordingPhase.PAUSED) {
+            callPause.set(false)
+            return
+        }
+        callResumeAttempts++
+        RecLog.event("call.resume.auto", "id=${currentMeetingId ?: "-"} attempt=$callResumeAttempts")
+        callPause.set(false)
+        callNormalSinceMs = 0L
+        handleResume()
+    }
+
+    private fun giveUpCallWait() {
+        callPause.set(false)
+        RecLog.event(
+            "call.waitLimit",
+            "id=${currentMeetingId ?: "-"} waited=${SystemClock.elapsedRealtime() - callPausedAtMs}"
+        )
+        requestFinalize(
+            "Rozmowa telefoniczna trwa dłużej niż limit czekania. Zapisano dotychczasową część.",
+            interrupted = true
+        )
+    }
+
+    /** „Nie wznawiaj” z powiadomienia: zostaje pauza ręczna (Wznów / Stop). */
+    private fun handleCancelAutoResume() {
+        if (!callPause.get()) return
+        callPause.set(false)
+        callNormalSinceMs = 0L
+        mainHandler.removeCallbacks(callWatcher)
+        RecLog.event("call.cancelAuto", "id=${currentMeetingId ?: "-"}")
+        val id = currentMeetingId ?: RecordingRuntime.meetingId ?: return
+        if (RecordingRuntime.phase != RecordingPhase.PAUSED) return
+        val elapsed = RecordingRuntime.state.value.elapsedMs
+        runCatching {
+            NotificationManagerCompat.from(this).notify(
+                RecordingNotifier.ONGOING_ID,
+                RecordingNotifier.paused(this, id, elapsed)
+            )
+        }
+    }
+
+    private fun stopCallWatch() {
+        callPause.set(false)
+        callNormalSinceMs = 0L
+        mainHandler.removeCallbacks(callWatcher)
+        mainHandler.removeCallbacks(focusProbe)
     }
 
     private fun updateOngoingNotification(starting: Boolean) {
@@ -717,7 +844,38 @@ class RecordingService : Service() {
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> requestFinalize(
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> handleFocusLoss()
+        }
+    }
+
+    /**
+     * Utrata fokusu: telefon potrafi zabrać fokus chwilę przed przełączeniem trybu audio,
+     * więc najpierw sprawdzamy tryb rozmowy (i za chwilę jeszcze raz). Brak trybu rozmowy
+     * kończy nagranie jako przerwane — tak jak dotąd dla YouTube, nawigacji itp.
+     */
+    private fun handleFocusLoss() {
+        if (RecordingRuntime.phase != RecordingPhase.RECORDING) return
+        if (callAutoPausePossible()) {
+            if (isCallMode(currentAudioMode())) {
+                beginCallPause()
+            } else {
+                mainHandler.removeCallbacks(focusProbe)
+                mainHandler.postDelayed(focusProbe, FOCUS_CALL_PROBE_MS)
+            }
+            return
+        }
+        requestFinalize(
+            "Inna aplikacja przejęła dźwięk. Zapisano dotychczasową część nagrania.",
+            interrupted = true
+        )
+    }
+
+    private val focusProbe = Runnable {
+        if (RecordingRuntime.phase != RecordingPhase.RECORDING) return@Runnable
+        if (callAutoPausePossible() && isCallMode(currentAudioMode())) {
+            beginCallPause()
+        } else {
+            requestFinalize(
                 "Inna aplikacja przejęła dźwięk. Zapisano dotychczasową część nagrania.",
                 interrupted = true
             )
@@ -807,6 +965,7 @@ class RecordingService : Service() {
     override fun onDestroy() {
         destroying = true
         tickerRunning.set(false)
+        callPause.set(false)
         mainHandler.removeCallbacksAndMessages(null)
 
         val recorder = engine
@@ -830,5 +989,6 @@ class RecordingService : Service() {
         private const val FINALIZE_TIMEOUT_MS = 20_000L
         private const val PAUSE_TIMEOUT_MS = 15_000L
         private const val SILENCE_RECHECK_MS = 2_000L
+        private const val FOCUS_CALL_PROBE_MS = 1_500L
     }
 }

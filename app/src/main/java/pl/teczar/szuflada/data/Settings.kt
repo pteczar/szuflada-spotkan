@@ -64,6 +64,11 @@ class Settings(context: Context) {
         get() = prefs.getString(KEY_NOTES_EXPORT, null)
         set(v) = prefs.edit(commit = true) { putString(KEY_NOTES_EXPORT, v) }
 
+    /** Auto-wznowienie nagrywania po rozmowie telefonicznej (domyślnie włączone). */
+    var autoResumeAfterCall: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_RESUME_CALL, true)
+        set(v) = prefs.edit(commit = true) { putBoolean(KEY_AUTO_RESUME_CALL, v) }
+
     /** Ostatnia znana przestrzeń Dysku (diagnostyka, nie jest danymi spotkań). */
     var lastSpaceCheckAtMs: Long
         get() = prefs.getLong(KEY_SPACE_CHECK, 0L)
@@ -99,6 +104,7 @@ class Settings(context: Context) {
         const val KEY_TOKEN_EXPIRY = "token.expiry"
         const val KEY_NOTES_EXPORT = "notes.export.folder"
         const val KEY_SPACE_CHECK = "space.check.at"
+        const val KEY_AUTO_RESUME_CALL = "rec.autoResumeAfterCall"
         const val KEY_INDEX_PREFIX = "txt.indexed."
     }
 }
