@@ -44,10 +44,16 @@ All on the Moto, 1.9.19 (214), log `diag/rec.log`:
 - Delete (alsoDrive): `20:13:10.159 delete.done mid=b7f78e0e … alsoDrive=true trashed=1` — row gone,
   file gone from the day folder; banner „Usunięto spotkanie i przeniesiono pliki na Dysku do kosza.”
 
-## Left open (noticed during the pass)
+## BOOX update + converging the stale state document
 
-- `notice.put id=call-202 before=Lina Sokol after=Lina Sokol Test R2 R3` keeps appearing on pulls: the
-  state document `1sx4lhI3` (ver 22, rev 32) still carries the test topic `Lina Sokol Test R2 R3`,
-  while the phone reads `Lina Sokol` from the Drive file name. The list and the card show
-  `Lina Sokol` (no banner on the card); the doc needs to converge when the BOOX is refreshed /
-  renamed back during the update.
+- BOOX Note Air5 C (`e5775c75`): 1.9.16 (211) → **1.9.19 (214)**, `lastUpdateTime 20:19:12`,
+  `pm list packages -d` empty, `pm list features | grep -c telephony` = 0, `FATAL EXCEPTION` = 0.
+  Library refresh: „Odświeżono: 2 nowych spotkań.” — `Lina Sokol` 16:23–16:31 and
+  `Andrzej Holoj …` 15:55–16:08 appear with `Na Dysku`.
+- The stale state document `1sx4lhI3` (ver 22, rev 32, topic `Lina Sokol Test R2 R3`) made the phone log
+  `notice.put … after=Lina Sokol Test R2 R3` on every pull. Fixed from the BOOX: rename
+  `Lina Sokol` → `Lina Sokol X` (`state.push Published` ver 23) and back to `Lina Sokol`
+  (`20:23:21 topic.exec`, `20:23:37 state.write ver=25`, `20:23:39 state.pub … remoteTopic=Lina Sokol
+  localTopic=Lina Sokol baseTopic=Lina Sokol`, `state.noop ver=25`). Drive file back to
+  `2026-12-21_16-23_16-31 — Lina Sokol.m4a`; the BOOX card shows `Lina Sokol`, no banner.
+
