@@ -38,3 +38,15 @@ real exit lines are) — **327 tests, 0 failures**.
 
 **Note:** the first run (1.9.22) still shows `pid=22479` alive after „Zatrzymaj” — that is the same
 defect; the daemon was stopped manually by re-creating `audio.stop` (→ `CALL ended` 23:18:16).
+
+## BOOX Note Air5 C (`e5775c75`) — 1.9.20 → 1.9.23
+
+- `install -r` Success, `versionName=1.9.23`, `enabled=0` (no `pm enable` needed).
+- Library loads; Settings: „Konto p.teczar@gmail.com · Połączono”, the call section („Nagrywanie
+  rozmów”) is absent — `hasTelephony` gate, BOOX has no telephony.
+- Sync both ways: a call recorded on the Moto at 23:41:46 → BOOX refresh „Gotowe / Odświeżono: 1
+  nowych spotkań.” → row `000000000 · 22 grudnia 2026 · 23:41–23:41 · 00:11 · Na Dysku` on top;
+  after deleting it on the Moto (`delete.done … trashed=1`) BOOX refresh → row gone
+  („Zaktualizowano: 1 wpis bez kopii na Dysku.”). No crash in logcat.
+- Moto after unplugging USB went to `AC powered: true` (charger) — still charging, so the 24 h
+  battery run has not started.
