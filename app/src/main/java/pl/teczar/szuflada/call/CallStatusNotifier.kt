@@ -27,10 +27,10 @@ object CallStatusNotifier {
     private const val CHANNEL_ID = "call-status-2"
     private const val NOTIFICATION_ID = 4402
 
-    fun show(context: Context, directory: String) {
+    fun show(context: Context, directory: String, live: Boolean = false) {
         val manager = manager(context) ?: return
         manager.createNotificationChannel(channel(context))
-        manager.notify(NOTIFICATION_ID, build(context, directory))
+        manager.notify(NOTIFICATION_ID, build(context, directory, live))
     }
 
     /**
@@ -69,14 +69,25 @@ object CallStatusNotifier {
         runCatching { manager(context)?.cancel(NOTIFICATION_ID) }
     }
 
-    private fun build(context: Context, directory: String) = NotificationCompat.Builder(context, CHANNEL_ID)
+    private fun build(context: Context, directory: String, live: Boolean) =
+        NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_call)
-        .setContentTitle("Szuflada nagrywa rozmowy")
-        .setContentText("Nasłuchuje od ${since(directory)}. Dotknij Stop, aby zakończyć i zapisać.")
+        .setContentTitle(
+            if (live) "Nagrywam każdą rozmowę do wyłączenia" else "Szuflada nagrywa rozmowy"
+        )
+        .setContentText(
+            if (live) "Nasłuchuje od ${since(directory)}. Każda rozmowa trafi do biblioteki, dopóki nie dotkniesz Stop."
+            else "Nasłuchuje od ${since(directory)}. Dotknij Stop, aby zakończyć i zapisać."
+        )
         .setStyle(
             NotificationCompat.BigTextStyle().bigText(
-                "Szuflada nasłuchuje od ${since(directory)} i zapisze każdą rozmowę w bibliotece. " +
-                    "Zatrzymanie zamyka nagranie i od razu wciąga je do biblioteki."
+                if (live) {
+                    "Tryb długożyjący: Szuflada nasłuchuje od ${since(directory)} i zapisze każdą " +
+                        "rozmowę w bibliotece — także bez Wi-Fi — aż do zatrzymania albo restartu telefonu."
+                } else {
+                    "Szuflada nasłuchuje od ${since(directory)} i zapisze każdą rozmowę w bibliotece. " +
+                        "Zatrzymanie zamyka nagranie i od razu wciąga je do biblioteki."
+                }
             )
         )
         .setOngoing(true)

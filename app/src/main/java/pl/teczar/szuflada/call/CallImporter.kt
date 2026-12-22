@@ -102,6 +102,16 @@ internal object CallImporter {
                 skipped++
                 continue
             }
+            // Tryb długożyjący (#22): katalog sterujący (bez audio) i sesja, do której demon
+            // jeszcze pisze (`audio.active`), czekają — inaczej import uciąłby nagranie.
+            if (File(dir, CallArmer.LIVE_CONTROL).isFile) {
+                skipped++
+                continue
+            }
+            if (File(dir, "audio.active").isFile) {
+                skipped++
+                continue
+            }
             when (val result = importSession(context, dir)) {
                 is SessionResult.Imported -> {
                     imported++
@@ -407,12 +417,14 @@ internal object CallImporter {
         if (File(dir, "audio.voip.pcm").isFile || File(dir, "voip.pcm").isFile) return false
         // Bez znacznika stopu nie wiemy, czy sesja się skończyła: uzbrojony demon trzyma katalog
         // otwarty, a plik audio powstaje dopiero przy pierwszym dźwięku — mógłby jeszcze nagrać.
+        // Sesja jest domknięta znacznikiem `audio.stop` (zwykłe uzbrojenie) albo `audio.done`
+        // (#22, tryb długożyjący).
         val files = dir.listFiles() ?: return false
         // Katalog bez ani jednego pliku to nieudane uzbrojenie: demon nie wstał, więc nie ma
         // nawet logu. Takich pustych katalogów potrafi zostać kilkadziesiąt po testach i każde
         // uruchomienie liczy je jako błędy importu.
         if (files.isEmpty()) return nowMs - dir.lastModified() > 10L * 60L * 1000L
-        if (!File(dir, "audio.stop").isFile) return false
+        if (!File(dir, "audio.stop").isFile && !File(dir, "audio.done").isFile) return false
         val newest = files.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
         return nowMs - newest > 60L * 60L * 1000L
     }

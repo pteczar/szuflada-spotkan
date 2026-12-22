@@ -53,6 +53,7 @@ class BootReceiver : BroadcastReceiver() {
             CallKeys.developerSettingsIntent(),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val longLived = CallArmer.isLongLived(context)
         val lock = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_call)
             .setContentTitle("Nagrywanie rozmów jest wyłączone")
@@ -62,7 +63,11 @@ class BootReceiver : BroadcastReceiver() {
                     "Telefon po restarcie wyłącza debugowanie bezprzewodowe i zamyka bramę " +
                         "nagrywania. Wejdź w opcje programisty, włącz „Debugowanie bezprzewodowe” " +
                         "(z Wi-Fi), a potem uzbrój nagrywanie w Szufladzie — od tej chwili " +
-                        "nagrywanie rozmów działa już bez Wi-Fi, aż do następnego restartu."
+                        "nagrywanie rozmów działa już bez Wi-Fi, aż do następnego restartu." +
+                        (if (longLived) {
+                            " Tryb długożyjący jest włączony w ustawieniach — po restarcie trzeba " +
+                                "uzbroić go jeszcze raz, bo demon nie przeżywa restartu telefonu."
+                        } else "")
                 )
             )
             .setContentIntent(open)

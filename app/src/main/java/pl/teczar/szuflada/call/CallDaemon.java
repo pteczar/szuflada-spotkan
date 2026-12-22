@@ -70,6 +70,11 @@ public final class CallDaemon {
         sessionDir.mkdirs();
         final String base = new File(sessionDir, "audio").getPath();
         final boolean forceMic = args.length > 1 && "mic".equalsIgnoreCase(args[1]);
+        // Tryb długożyjący (#22): `sessionDir` jest katalogiem sterującym (tu żyje log i znacznik
+        // stopu), a każda rozmowa dostaje własny katalog sesji obok — `calls/live_<czas>`.
+        // Bez tego jeden dzień nagrywania byłby jednym plikiem z dziurami między rozmowami.
+        final boolean live = args.length > 1 && "live".equalsIgnoreCase(args[1]);
+        final File liveRoot = live ? sessionDir.getParentFile() : null;
         final File stop = new File(sessionDir, "audio.stop");
         if (stop.exists()) {
             //noinspection ResultOfMethodCallIgnored
@@ -91,6 +96,8 @@ public final class CallDaemon {
 
         AudioRecord record = null;
         IOException lastError = null;
+        // Które źródło faktycznie działa — tryb długożyjący zapisuje je do logu każdej rozmowy.
+        int sourceUsed = 0;
         int[] sources = forceMic
                 ? new int[]{MediaRecorder.AudioSource.MIC}
                 : new int[]{
@@ -103,6 +110,7 @@ public final class CallDaemon {
                 AudioRecord candidate = buildRecorder(source, bufSize);
                 if (candidate != null && candidate.getState() == AudioRecord.STATE_INITIALIZED) {
                     record = candidate;
+                    sourceUsed = source;
                     System.out.println("SOURCE " + source + " rate=" + SAMPLE_RATE + " ch=" + CHANNELS);
                     break;
                 }
@@ -127,8 +135,8 @@ public final class CallDaemon {
             audioManager = ctx == null ? null : ctx.getSystemService(android.content.Context.AUDIO_SERVICE);
         } catch (Throwable ignored) {
         }
-        VoipCapture voip = new VoipCapture(base + ".voip.pcm", bufSize, audioManager);
-        voip.start();
+        VoipCapture voip = live ? null : new VoipCapture(base + ".voip.pcm", bufSize, audioManager);
+        if (voip != null) voip.start();
         long bytes = 0;
         int peak = 0;
         byte[] buf = new byte[bufSize];
@@ -156,24 +164,43 @@ public final class CallDaemon {
             int windowPeak = 0;
             long silentSince = 0L;
             while (running && !stop.exists()) {
-                int read = record.read(buf, 0, buf.length, AudioRecord.READ_BLOCKING);
+                int read;
+                try {
+                    read = record.read(buf, 0, buf.length, AudioRecord.READ_BLOCKING);
+                } catch (Throwable t) {
+                    // Źródło padło (system odebrał AudioRecord) — w trybie długożyjącym to nie
+                    // może kończyć całego uzbrojenia (#22).
+                    System.out.println("READ_THROW " + t);
+                    read = -1000;
+                }
                 if (reads < 3) {
                     System.out.println("READ#" + reads + " => " + read);
                     reads++;
                 }
                 if (read < 0) {
                     System.out.println("READ_ERROR " + read);
-                    break;
-                }
-                if (read == 0) {
-                    // VOICE_CALL delivers nothing while there is no call; sleep instead of spinning.
-                    try {
-                        Thread.sleep(20);
-                    } catch (InterruptedException ie) {
-                        break;
+                    if (!live) break;
+                    AudioRecord again = reopenRecorder(record, sources, bufSize, sourceUsed);
+                    if (again == null) {
+                        System.out.println("READ_REOPEN failed at=" + now());
+                        try {
+                            Thread.sleep(5000);
+                        } catch (InterruptedException ie) {
+                            break;
+                        }
+                        continue;
                     }
-                } else {
-                    int bufPeak = 0;
+                    record = again;
+                    try {
+                        record.startRecording();
+                    } catch (Throwable t) {
+                        System.out.println("READ_REOPEN start failed " + t);
+                    }
+                    System.out.println("READ_REOPENED state=" + record.getState() + " at=" + now());
+                    continue;
+                }
+                int bufPeak = 0;
+                if (read > 0) {
                     for (int i = 0; i + 1 < read; i += 2) {
                         int v = (short) ((buf[i] & 0xFF) | (buf[i + 1] << 8));
                         int a = Math.abs(v);
@@ -181,29 +208,64 @@ public final class CallDaemon {
                         if (a > windowPeak) windowPeak = a;
                         if (a > bufPeak) bufPeak = a;
                     }
+                }
+                // Granica rozmowy liczona PRZED zapisem tej porcji: znacznik musi wskazywać
+                // pierwszy bajt rozmowy. Wcześniej tryb czytano po zapisie i pół sekundy
+                // dźwięku wypadało z każdego cięcia (13.12, przegląd).
+                // Pytamy o tryb także wtedy, gdy nie ma danych: po rozłączeniu strumień potrafi
+                // milczeć, a rozmowa jest już skończona — bez tego domena czekałaby na następną.
+                int modeNow = audioMode(audioManager);
+                boolean inCallNow = modeNow == 2;
+                if (inCallNow && !callActive) {
+                    callActive = true;
+                    long segAt = System.currentTimeMillis();
+                    System.out.println("CALL SEG_OPEN bytes=" + bytes + " at=" + segAt);
+                    if (live) {
+                        // Tryb długożyjący (#22): każda rozmowa to osobny katalog sesji.
+                        if (liveBegin(liveRoot, segAt, sourceUsed)) pcmPath = liveCall.pcm;
+                        bytes = 0L;
+                        peak = 0;
+                        startedAt = segAt;
+                        firstAudioAt = 0L;
+                    }
+                } else if (!inCallNow && callActive) {
+                    callActive = false;
+                    callEndedAt = System.currentTimeMillis();
+                    System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + callEndedAt);
+                    if (live) {
+                        if (out != null) {
+                            try {
+                                out.close();
+                            } catch (IOException ignored) {
+                            }
+                            out = null;
+                        }
+                        liveFinish(callEndedAt, bytes, peak, startedAt);
+                        bytes = 0L;
+                        peak = 0;
+                    }
+                }
+                if (read == 0) {
+                    // VOICE_CALL delivers nothing while there is no call; sleep instead of spinning.
+                    try {
+                        Thread.sleep(live ? 40 : 20);
+                    } catch (InterruptedException ie) {
+                        break;
+                    }
+                } else {
                     // Plik powstaje przy pierwszym dźwięku. Uzbrojenie na cały dzień nie może
                     // zapisywać godzin ciszy (96 kB/s = 8 GB na dobę) ani zaczynać się od zera:
                     // nagranie ma zaczynać się tam, gdzie zaczyna się rozmowa.
-                    if (out == null && bufPeak >= CallSilenceRule.PEAK_THRESHOLD) {
+                    // W trybie długożyjącym piszemy tylko w trakcie rozmowy — między rozmowami
+                    // strumień bywa niezerowy i bez tego plik rósłby przez całą dobę.
+                    boolean recordNow = !live || (callActive && liveCall != null);
+                    if (recordNow && out == null && bufPeak >= CallSilenceRule.PEAK_THRESHOLD) {
                         // Dopisujemy z tego samego powodu co przy VoIP: ponowne otwarcie po
                         // utracie źródła nie może skasować tego, co już nagrane.
                         out = new FileOutputStream(pcmPath, true);
                         firstAudioAt = System.currentTimeMillis() - (read / (SAMPLE_RATE * 2L)) * 1000L;
                         startedAt = firstAudioAt;
                         System.out.println("AUDIO_START bufPeak=" + bufPeak + " at=" + now());
-                    }
-                    // Granica rozmowy liczona PRZED zapisem tej porcji: znacznik musi wskazywać
-                    // pierwszy bajt rozmowy. Wcześniej tryb czytano po zapisie i pół sekundy
-                    // dźwięku wypadało z każdego cięcia (13.12, przegląd).
-                    int modeNow = audioMode(audioManager);
-                    boolean inCallNow = modeNow == 2;
-                    if (inCallNow && !callActive) {
-                        callActive = true;
-                        System.out.println("CALL SEG_OPEN bytes=" + bytes + " at=" + System.currentTimeMillis());
-                    } else if (!inCallNow && callActive) {
-                        callActive = false;
-                        callEndedAt = System.currentTimeMillis();
-                        System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + callEndedAt);
                     }
                     if (out != null) {
                         out.write(buf, 0, read);
@@ -213,41 +275,47 @@ public final class CallDaemon {
                 if (System.currentTimeMillis() >= nextTick) {
                     if (out != null) out.flush();
                     System.out.println("TICK bytes=" + bytes + " ms=" + (bytes / (SAMPLE_RATE * 2L) * 1000L)
-                            + " peak=" + peak + " window=" + windowPeak + " at=" + now());
-                    OtherRecorder others = otherCallRecorder();
-                    if (others.holder != null) System.out.println("VOIP other=" + others.holder);
+                            + " peak=" + peak + " window=" + windowPeak + " at=" + now()
+                            + (live ? " live=" + (callActive ? "call" : "idle") : ""));
                     long nowMs = System.currentTimeMillis();
-                    if (windowPeak >= CallSilenceRule.PEAK_THRESHOLD) {
-                        sawAudio = true;
-                        silentSince = 0L;
-                    } else if (sawAudio && silentSince == 0L) {
-                        silentSince = nowMs;
-                    }
-                    windowPeak = 0;
-                    // Rozmowa telefoniczna w tym samym nagraniu ma pierwszeństwo: zniknięcie
-                    // WhatsAppa nie może uciąć GSM-u, który właśnie się zaczął (13.12, przegląd).
-                    boolean voipOver = voip.sawCall && voip.goneForMs() > 15_000L && !callActive;
-                    if (voipOver) {
-                        // Cisza nie zadziała przy mikrofonie: szum pokoju nie milknie. Końcem
-                        // rozmowy VoIP jest moment, w którym druga aplikacja puszcza mikrofon.
-                        System.out.println("AUTO_STOP reason=voip goneMs=" + voip.goneForMs()
-                                + " voipBytes=" + voip.bytes + " at=" + now());
-                        new FileOutputStream(stop).close();
-                        break;
-                    }
-                    if (CallSilenceRule.isCallOver(sawAudio, silentSince == 0L ? 0L : nowMs - silentSince)) {
-                        System.out.println("AUTO_STOP silenceMs=" + (nowMs - silentSince) + " at=" + now());
-                        new FileOutputStream(stop).close();
-                        break;
-                    }
-                    // Rozmowa telefoniczna jest skończona, gdy system wychodzi z trybu rozmowy.
-                    // Czekanie na ciszę trzymało nagranie i pasek nagrywania jeszcze 27 s po
-                    // rozłączeniu, a do pliku trafiał ogon ciszy (13.12, zgłoszenie właściciela).
-                    if (!callActive && callEndedAt > 0L && nowMs - callEndedAt > 5_000L) {
-                        System.out.println("AUTO_STOP reason=call endedMs=" + (nowMs - callEndedAt)
-                                + " at=" + now());
-                        new FileOutputStream(stop).close();
-                        break;
+                    if (!live) {
+                        OtherRecorder others = otherCallRecorder();
+                        if (others.holder != null) System.out.println("VOIP other=" + others.holder);
+                        if (windowPeak >= CallSilenceRule.PEAK_THRESHOLD) {
+                            sawAudio = true;
+                            silentSince = 0L;
+                        } else if (sawAudio && silentSince == 0L) {
+                            silentSince = nowMs;
+                        }
+                        windowPeak = 0;
+                        // Rozmowa telefoniczna w tym samym nagraniu ma pierwszeństwo: zniknięcie
+                        // WhatsAppa nie może uciąć GSM-u, który właśnie się zaczął (13.12, przegląd).
+                        boolean voipOver = voip.sawCall && voip.goneForMs() > 15_000L && !callActive;
+                        if (voipOver) {
+                            // Cisza nie zadziała przy mikrofonie: szum pokoju nie milknie. Końcem
+                            // rozmowy VoIP jest moment, w którym druga aplikacja puszcza mikrofon.
+                            System.out.println("AUTO_STOP reason=voip goneMs=" + voip.goneForMs()
+                                    + " voipBytes=" + voip.bytes + " at=" + now());
+                            new FileOutputStream(stop).close();
+                            break;
+                        }
+                        if (CallSilenceRule.isCallOver(sawAudio, silentSince == 0L ? 0L : nowMs - silentSince)) {
+                            System.out.println("AUTO_STOP silenceMs=" + (nowMs - silentSince) + " at=" + now());
+                            new FileOutputStream(stop).close();
+                            break;
+                        }
+                        // Rozmowa telefoniczna jest skończona, gdy system wychodzi z trybu rozmowy.
+                        // Czekanie na ciszę trzymało nagranie i pasek nagrywania jeszcze 27 s po
+                        // rozłączeniu, a do pliku trafiał ogon ciszy (13.12, zgłoszenie właściciela).
+                        if (!callActive && callEndedAt > 0L && nowMs - callEndedAt > 5_000L) {
+                            System.out.println("AUTO_STOP reason=call endedMs=" + (nowMs - callEndedAt)
+                                    + " at=" + now());
+                            new FileOutputStream(stop).close();
+                            break;
+                        }
+                    } else {
+                        // Tryb długożyjący nie kończy się sam — trwa do wyłączenia albo restartu.
+                        windowPeak = 0;
                     }
                     nextTick = nowMs + 5000;
                 }
@@ -265,9 +333,21 @@ public final class CallDaemon {
             record.release();
         }
 
-        voip.stopAndClose();
+        if (voip != null) voip.stopAndClose();
         if (callActive) {
-            System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + System.currentTimeMillis());
+            long segAt = System.currentTimeMillis();
+            System.out.println("CALL SEG_CLOSE bytes=" + bytes + " at=" + segAt);
+            if (live) {
+                // Uzbrojenie wyłączone w trakcie rozmowy: jej plik i tak musi być domknięty.
+                liveFinish(segAt, bytes, peak, startedAt);
+            }
+        }
+        if (live) {
+            System.out.println("DONE live at=" + now());
+            // Ostatni broadcast gasi powiadomienie i znacznik uzbrojenia w aplikacji.
+            broadcast("pl.teczar.szuflada.CALL_ENDED");
+            // Proces nie ma czego pilnować — sesja zamknięta, znacznik stopu obejrzany.
+            System.exit(0);
         }
         long endedAt = System.currentTimeMillis();
         int written = new File(pcmPath).isFile() ? wrapWav(pcmPath, base + ".wav") : 0;
@@ -280,17 +360,134 @@ public final class CallDaemon {
                 + " voipPeak=" + voip.peak + " wall_ms=" + (endedAt - startedAt));
         // Powiadomienie żyje w SystemUI i przeżyje ten proces. Broadcast budzi aplikację, która je gasi
         // — inaczej po auto-stopie pasek dalej twierdzi, że trwa nagrywanie.
-        try {
-            Runtime.getRuntime().exec(new String[]{"sh", "-c",
-                    "am broadcast -n pl.teczar.szuflada/.call.CallEndedReceiver "
-                            + "-a pl.teczar.szuflada.CALL_ENDED --user 0 >/dev/null 2>&1"}).waitFor();
-            System.out.println("CALL_ENDED_BROADCAST sent at=" + now());
-        } catch (Throwable t) {
-            System.out.println("CALL_ENDED_BROADCAST failed " + t);
-        }
+        broadcast("pl.teczar.szuflada.CALL_ENDED");
         // Sesja zamknięta — proces nie ma czego pilnować. Żywy proces trzymał ikonę nagrywania
         // na pasku statusu długo po rozmowie (13.12, zgłoszenie właściciela).
         System.exit(0);
+    }
+
+    /** Stan rozmowy trybu długożyjącego (null między rozmowami). */
+    private static LiveCall liveCall;
+
+    private static final class LiveCall {
+        File dir;
+        String pcm;
+        String wav;
+        String json;
+        long startedAt;
+    }
+
+    /**
+     * Otwiera katalog nowej rozmowy w trybie długożyjącym (#22): `calls/live_<czas>`.
+     * `audio.active` znaczy „demon jeszcze tu pisze” — importer takich katalogów nie rusza,
+     * dopóki nie zobaczy `audio.done` po stronie importera.
+     */
+    private static boolean liveBegin(File root, long atMs, int source) {
+        try {
+            String name = "live_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date(atMs));
+            File dir = new File(root, name);
+            int n = 1;
+            while (dir.exists() && n < 100) {
+                dir = new File(root, name + "_" + (++n));
+            }
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            LiveCall c = new LiveCall();
+            c.dir = dir;
+            c.pcm = new File(dir, "audio.pcm").getPath();
+            c.wav = new File(dir, "audio.wav").getPath();
+            c.json = new File(dir, "audio.json").getPath();
+            c.startedAt = atMs;
+            new FileOutputStream(new File(dir, "audio.active")).close();
+            append(new File(dir, "daemon.log"), "SOURCE " + source + " rate=" + SAMPLE_RATE + " ch=" + CHANNELS);
+            append(new File(dir, "daemon.log"), "CALL SEG_OPEN bytes=0 at=" + atMs);
+            liveCall = c;
+            System.out.println("LIVE SEG_OPEN dir=" + dir.getName() + " at=" + now());
+            return true;
+        } catch (Throwable t) {
+            System.out.println("LIVE SEG_OPEN failed " + t);
+            liveCall = null;
+            return false;
+        }
+    }
+
+    /**
+     * Domknięcie jednej rozmowy w trybie długożyjącym: WAV, sidecar, `audio.done` i broadcast
+     * do importera. Demon żyje dalej i czeka na następną rozmowę.
+     */
+    private static void liveFinish(long atMs, long bytes, int peak, long startedAt) {
+        LiveCall c = liveCall;
+        if (c == null) return;
+        liveCall = null;
+        int written = new File(c.pcm).isFile() ? wrapWav(c.pcm, c.wav) : 0;
+        append(new File(c.dir, "daemon.log"), "CALL SEG_CLOSE bytes=" + bytes + " at=" + atMs);
+        writeSidecar(c.json, startedAt > 0L ? startedAt : c.startedAt, atMs, bytes, peak, written, 0L, 0);
+        //noinspection ResultOfMethodCallIgnored
+        new File(c.dir, "audio.active").delete();
+        try {
+            new FileOutputStream(new File(c.dir, "audio.done")).close();
+        } catch (IOException ignored) {
+        }
+        System.out.println("LIVE SEG_CLOSE dir=" + c.dir.getName() + " bytes=" + bytes + " wav=" + written
+                + " at=" + now());
+        // Odbiornik w aplikacji wciąga tę sesję do biblioteki — bez otwierania Szuflady.
+        broadcast("pl.teczar.szuflada.CALL_SEGMENT_DONE");
+    }
+
+    /** Dopisuje linię do logu sesji (tryb długożyjący ma osobny log na każdą rozmowę). */
+    private static void append(File file, String line) {
+        try (FileOutputStream out = new FileOutputStream(file, true)) {
+            out.write((line + "\n").getBytes("UTF-8"));
+        } catch (IOException e) {
+            System.out.println("LIVE_LOG_ERROR " + e);
+        }
+    }
+
+    /** Budzi odbiornik aplikacji (powłoka jest innym uid, więc tylko przez `am broadcast`). */
+    private static void broadcast(String action) {
+        try {
+            Runtime.getRuntime().exec(new String[]{"sh", "-c",
+                    "am broadcast -n pl.teczar.szuflada/.call.CallEndedReceiver "
+                            + "-a " + action + " --user 0 >/dev/null 2>&1"}).waitFor();
+            System.out.println("BROADCAST " + action + " at=" + now());
+        } catch (Throwable t) {
+            System.out.println("BROADCAST failed " + action + " " + t);
+        }
+    }
+
+    /**
+     * #22: po błędzie odczytu otwiera źródło na nowo, zamiast kończyć całe uzbrojenie.
+     * Najpierw to samo źródło, które działało, potem reszta w dotychczasowej kolejności.
+     */
+    private static AudioRecord reopenRecorder(AudioRecord broken, int[] sources, int bufSize, int preferred) {
+        if (broken != null) {
+            try {
+                broken.stop();
+            } catch (Throwable ignored) {
+            }
+            try {
+                broken.release();
+            } catch (Throwable ignored) {
+            }
+        }
+        java.util.List<Integer> order = new java.util.ArrayList<>();
+        if (preferred > 0) order.add(preferred);
+        for (int s : sources) {
+            if (s != preferred) order.add(s);
+        }
+        for (int source : order) {
+            try {
+                AudioRecord candidate = buildRecorder(source, bufSize);
+                if (candidate != null && candidate.getState() == AudioRecord.STATE_INITIALIZED) {
+                    System.out.println("READ_REOPEN source=" + source);
+                    return candidate;
+                }
+                if (candidate != null) candidate.release();
+            } catch (Throwable t) {
+                System.out.println("READ_REOPEN fail source=" + source + " " + t);
+            }
+        }
+        return null;
     }
 
     /** Build a recorder with a shell-attributed context; without it Android 12 delivers silence. */

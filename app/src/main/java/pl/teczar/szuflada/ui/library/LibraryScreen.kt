@@ -102,6 +102,8 @@ fun LibraryScreen(
     onOpenHelp: () -> Unit = {},
     callArmed: Boolean = false,
     callArmedSince: String? = null,
+    callArmedLive: Boolean = false,
+    callDeadLive: Boolean = false,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onOpenRecording: () -> Unit,
@@ -250,7 +252,12 @@ fun LibraryScreen(
             // Stan nasłuchu musi być widoczny w aplikacji, nie tylko na pasku systemowym:
             // po dotknięciu słuchawki nie było tu żadnego potwierdzenia, że uzbrojenie działa.
             if (callArmed && onArmCall != null) {
-                ArmedCallBanner(since = callArmedSince, onStop = onArmCall)
+                ArmedCallBanner(since = callArmedSince, onStop = onArmCall, live = callArmedLive)
+            }
+            // Tryb długożyjący (#22): demon padł w trakcie nasłuchu — trzeba to powiedzieć wprost
+            // i dać przycisk, bo brak paska wyglądałby tak samo jak „wyłączone”.
+            if (callDeadLive && onArmCall != null) {
+                DeadCallBanner(onRearm = onArmCall)
             }
             FilterBar(
                 filters = state.filters,
@@ -690,7 +697,7 @@ internal fun formatDate(iso: String): String = pl.teczar.szuflada.text.DisplayFo
  * powiadomienie systemowe, które łatwo przeoczyć.
  */
 @Composable
-private fun ArmedCallBanner(since: String?, onStop: () -> Unit) {
+private fun ArmedCallBanner(since: String?, onStop: () -> Unit, live: Boolean = false) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -707,17 +714,54 @@ private fun ArmedCallBanner(since: String?, onStop: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                if (since != null) "Nasłuch rozmów od $since" else "Nasłuch rozmów włączony",
+                when {
+                    live -> "Nagrywam każdą rozmowę do wyłączenia"
+                    since != null -> "Nasłuch rozmów od $since"
+                    else -> "Nasłuch rozmów włączony"
+                },
                 style = MaterialTheme.typography.titleSmall
             )
             Text(
-                "Rozmowa nagra się sama, a wpis pojawi się na liście.",
+                if (live) "Nasłuchuje od ${since ?: "teraz"}. Każda rozmowa nagra się sama, dopóki nie zatrzymasz."
+                else "Rozmowa nagra się sama, a wpis pojawi się na liście.",
                 style = MaterialTheme.typography.bodySmall,
                 color = SzufladaColors.InkMuted
             )
         }
         TextButton(onClick = onStop, modifier = Modifier.heightIn(min = 48.dp)) {
             Text("Zatrzymaj")
+        }
+    }
+}
+
+/** Tryb długożyjący przestał działać (demon zniknął) — użytkownik musi to zobaczyć wprost. */
+@Composable
+private fun DeadCallBanner(onRearm: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = androidx.compose.ui.res.painterResource(pl.teczar.szuflada.R.drawable.ic_call),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.error
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Nagrywanie rozmów padło", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Demon zniknął, więc telefon nie nagrywa. Uzbrój ponownie — bez otwartej " +
+                    "bramy potrzebne jest Wi-Fi.",
+                style = MaterialTheme.typography.bodySmall,
+                color = SzufladaColors.InkMuted
+            )
+        }
+        TextButton(onClick = onRearm, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Uzbrój")
         }
     }
 }

@@ -22,7 +22,9 @@ class SzufladaApp : Application(), Configuration.Provider {
         // że demon nadal nasłuchuje.
         if (CallArmer.isArmed(this)) {
             CallArmer.armedSession(this)?.let { dir ->
-                pl.teczar.szuflada.call.CallStatusNotifier.show(this, dir.absolutePath)
+                pl.teczar.szuflada.call.CallStatusNotifier.show(
+                    this, dir.absolutePath, CallArmer.armedLive(this)
+                )
             }
         } else {
             // Demon mógł zakończyć się sam (auto-stop po rozmowie) albo zginąć — powiadomienie

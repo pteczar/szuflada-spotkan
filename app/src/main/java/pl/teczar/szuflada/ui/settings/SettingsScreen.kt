@@ -111,6 +111,40 @@ fun SettingsScreen(
                 )
                 SecondaryAction("Parowanie z telefonem", onOpenPairing)
 
+                // Tryb długożyjący (#22) — domyślnie wyłączony, włącza się świadomie.
+                var longLived by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(
+                        runCatching { pl.teczar.szuflada.call.CallArmer.isLongLived(context) }.getOrDefault(false)
+                    )
+                }
+                androidx.compose.foundation.layout.Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Nagrywaj każdą rozmowę do wyłączenia",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.Switch(
+                        checked = longLived,
+                        onCheckedChange = { value ->
+                            longLived = value
+                            runCatching { pl.teczar.szuflada.call.CallArmer.setLongLived(context, value) }
+                        }
+                    )
+                }
+                MetaText(
+                    "Tryb długożyjący: po uzbrojeniu demon zostaje w telefonie i nagrywa każdą " +
+                        "kolejną rozmowę — także bez Wi-Fi — aż do wyłączenia przyciskiem albo " +
+                        "restartu telefonu. Zmiana działa od następnego uzbrojenia."
+                )
+                MetaText(
+                    "W tym trybie każda rozmowa — również prywatna — trafia do biblioteki i na " +
+                        "Dysk. Gdy demon padnie, aplikacja to pokaże, ale ponowne uzbrojenie " +
+                        "wymaga Wi-Fi."
+                )
+
                 // Auto-wznowienie po rozmowie telefonicznej (#29) — domyślnie włączone.
                 var autoResumeAfterCall by androidx.compose.runtime.remember {
                     androidx.compose.runtime.mutableStateOf(

@@ -315,7 +315,8 @@ class MainActivity : ComponentActivity() {
                 }
                 libraryMessage = when (result) {
                     is pl.teczar.szuflada.call.CallArmer.Result.Armed ->
-                        "Nagrywanie rozmowy gotowe — dzwoń normalnie."
+                        if (result.longLived) "Nagrywam każdą rozmowę do wyłączenia — dzwoń, kiedy chcesz."
+                        else "Nagrywanie rozmowy gotowe — dzwoń normalnie."
                     is pl.teczar.szuflada.call.CallArmer.Result.Failed ->
                         result.message
                 }
@@ -486,6 +487,9 @@ private fun AppRoot(
     var callArmedSince by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf<String?>(null)
     }
+    // Tryb długożyjący (#22): czy trwa nasłuch „do wyłączenia” i czy demon padł w trakcie.
+    var callArmedLive by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var callDeadLive by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var cleared = false
         while (true) {
@@ -501,6 +505,8 @@ private fun AppRoot(
             if (armed) cleared = false
             callArmedSince = if (armed) pl.teczar.szuflada.call.CallArmer.armedSinceLabel(activity) else null
             callArmed = armed
+            callArmedLive = armed && pl.teczar.szuflada.call.CallArmer.armedLive(activity)
+            callDeadLive = !armed && pl.teczar.szuflada.call.CallArmer.armedLongLiveDead(activity)
             kotlinx.coroutines.delay(3_000)
         }
     }
@@ -534,7 +540,9 @@ private fun AppRoot(
                 onOpenRecording = { onNavigate(Screen.Recording) },
                 onArmCall = onArmCall,
                 callArmed = callArmed,
-                callArmedSince = callArmedSince
+                callArmedSince = callArmedSince,
+                callArmedLive = callArmedLive,
+                callDeadLive = callDeadLive
             )
         }
         is Screen.AttachPdf -> {

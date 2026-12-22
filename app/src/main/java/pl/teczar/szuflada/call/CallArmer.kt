@@ -23,7 +23,7 @@ object CallArmer {
 
     /** Wynik uzbrojenia: albo gotowe, albo powód, który można pokazać w interfejsie. */
     sealed class Result {
-        data class Armed(val sessionId: String, val directory: String) : Result()
+        data class Armed(val sessionId: String, val directory: String, val longLived: Boolean = false) : Result()
         data class Failed(val message: String) : Result()
     }
 
@@ -40,6 +40,10 @@ object CallArmer {
         root.mkdirs()
         val sessionId = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val directory = File(root, sessionId).apply { mkdirs() }
+        val longLived = isLongLived(context)
+        // Kontrolny katalog trybu długożyjącego nie ma audio — bez tego znacznika importer
+        // liczyłby go jako sesję bez nagrania (#22).
+        if (longLived) runCatching { File(directory, LIVE_CONTROL).createNewFile() }
         val apkPath = context.applicationInfo.sourceDir
         val logFile = File(directory, "daemon.log").absolutePath
 
@@ -66,6 +70,11 @@ object CallArmer {
             // `setsid` odcina demona od sesji adb: bez tego ginie razem z połączeniem
             // i zostaje sam plik PCM bez nagłówka WAV. Nazwa `szuflada-call` jest potrzebna,
             // żeby sprawdzić, że proces naprawdę wstał — `ps` pokazuje binarkę, nie klasę.
+            // Tryb długożyjący (#22) to argument `live`: demon czeka wtedy na kolejne rozmowy
+            // i po każdej zamyka osobny katalog sesji, zamiast kończyć proces.
+            // Katalogi po poprzednich uzbrojeniach długożyjących nie mają audio — sam log.
+            cleanupControlDirs(root, directory)
+            if (longLived) recoverStaleLiveSessions(root)
             val start = buildString {
                 // Log czyścimy, żeby `READY` w środku nie pochodziło z poprzedniego uruchomienia.
                 append(": > ").append(logFile).append(";")
@@ -74,6 +83,7 @@ object CallArmer {
                 append(" --nice-name=").append(DAEMON_NAME)
                 append(" ").append(CallDaemon::class.java.name)
                 append(" ").append(directory.absolutePath)
+                if (longLived) append(" live")
                 append(" >").append(logFile).append(" 2>&1 &")
             }
             // Sesja adb zamyka się zaraz po wyjściu powłoki i zabiera procesy ze swojej grupy:
@@ -91,11 +101,11 @@ object CallArmer {
             val first = answer.lineSequence().firstOrNull().orEmpty().trim()
             if (first.startsWith("ARMED")) {
                 val pid = first.removePrefix("ARMED").trim()
-                rememberArmed(context, directory)
+                rememberArmed(context, directory, longLived)
                 // Bez tego jedynym dowodem uzbrojenia był komunikat, który znikał po kilku sekundach.
-                CallStatusNotifier.show(context, directory.absolutePath)
-                Log.i("Szuflada", "CALL arm: demon wystartował, sesja $sessionId pid=$pid")
-                Result.Armed(sessionId, directory.absolutePath)
+                CallStatusNotifier.show(context, directory.absolutePath, longLived)
+                Log.i("Szuflada", "CALL arm: demon wystartował, sesja $sessionId pid=$pid live=$longLived")
+                Result.Armed(sessionId, directory.absolutePath, longLived)
             } else {
                 val reason = answer.lineSequence().drop(1).joinToString(" ").take(200)
                 Result.Failed(
@@ -247,12 +257,58 @@ object CallArmer {
         return if (dir.isDirectory) dir else null
     }
 
-    private fun rememberArmed(context: Context, directory: File) {
-        prefs(context).edit().putString(KEY_ARMED, directory.absolutePath).apply()
+    private fun rememberArmed(context: Context, directory: File, longLived: Boolean) {
+        prefs(context).edit()
+            .putString(KEY_ARMED, directory.absolutePath)
+            .putBoolean(KEY_ARMED_LIVE, longLived)
+            .apply()
     }
 
     fun forgetArmed(context: Context) {
-        prefs(context).edit().remove(KEY_ARMED).apply()
+        prefs(context).edit().remove(KEY_ARMED).remove(KEY_ARMED_LIVE).apply()
+    }
+
+    /** Czy uzbrojenie jest w trybie długożyjącym (#22): demon czeka na kolejne rozmowy. */
+    fun armedLive(context: Context): Boolean = prefs(context).getBoolean(KEY_ARMED_LIVE, false)
+
+    /**
+     * Tryb długożyjący był uzbrojony, a demona nie ma (ktoś go ubił albo padł) — aplikacja musi
+     * to powiedzieć wprost, bo cisza wygląda tak samo jak „wszystko działa” (#22).
+     */
+    fun armedLongLiveDead(context: Context): Boolean =
+        armedLive(context) && armedSession(context) != null && !isArmed(context)
+
+    /** Czy następne uzbrojenie ma być długożyjące (przełącznik w ustawieniach). */
+    fun isLongLived(context: Context): Boolean = prefs(context).getBoolean(KEY_LONG_LIVE, false)
+
+    fun setLongLived(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LONG_LIVE, enabled).apply()
+    }
+
+    /**
+     * Sesje trybu długożyjącego, po których demon zginął bez domknięcia (#22): została po nim
+     * flaga `audio.active`. Przy kolejnym uzbrojeniu nikt już w nich nie pisze, więc dajemy
+     * importerowi `audio.done`, żeby rozmowa nie przepadła — nawet bez WAV-a i sidecara,
+     * z samego PCM.
+     */
+    internal fun recoverStaleLiveSessions(root: File) {
+        val dirs = root.listFiles()
+            ?.filter { it.isDirectory && File(it, "audio.active").isFile }
+            .orEmpty()
+        for (dir in dirs) {
+            runCatching {
+                File(dir, "audio.active").delete()
+                File(dir, "audio.done").createNewFile()
+                Log.i("Szuflada", "CALL live: domykam porzuconą sesję ${dir.name}")
+            }
+        }
+    }
+
+    /** Katalogi sterujące po dawniejszych uzbrojeniach długożyjących (#22) nie mają audio. */
+    internal fun cleanupControlDirs(root: File, keep: File?) {
+        root.listFiles()
+            ?.filter { it.isDirectory && File(it, LIVE_CONTROL).isFile && it != keep }
+            ?.forEach { runCatching { it.deleteRecursively() } }
     }
 
     /**
@@ -263,6 +319,7 @@ object CallArmer {
      */
     suspend fun stopAndImport(context: Context): String = withContext(Dispatchers.IO) {
         val dir = armedSession(context) ?: return@withContext "Nic nie jest nagrywane."
+        val longLived = armedLive(context)
         stop(dir.absolutePath)
         var waited = 0
         // Demon składa na końcu `audio.wav` — jego obecność znaczy „plik zamknięty”.
@@ -278,9 +335,13 @@ object CallArmer {
         }
         forgetArmed(context)
         CallStatusNotifier.hide(context)
+        // Kontrolny katalog trybu długożyjącego nie ma audio — po demonie zostaje sam log.
+        if (longLived) runCatching { dir.deleteRecursively() }
         val outcome = CallImporter.importPendingNow(context)
         if (outcome.imported > 0) {
             "Rozmowa zapisana w bibliotece."
+        } else if (longLived) {
+            "Nagrywanie do wyłączenia zatrzymane — nowych rozmów nie było."
         } else {
             "Nagranie zatrzymane, ale nie powstał wpis — sprawdź bibliotekę."
         }
@@ -324,6 +385,10 @@ object CallArmer {
     }.getOrDefault(false)
     private const val KEY_CALLER_ASKED = "caller_asked"
     private const val KEY_ARMED = "armed_session"
+    private const val KEY_ARMED_LIVE = "armed_long_lived"
+    private const val KEY_LONG_LIVE = "long_lived_mode"
+    /** Znacznik kontrolnego katalogu trybu długożyjącego — importer go nie rusza (#22). */
+    const val LIVE_CONTROL = "live.control"
     private const val STOP_TIMEOUT_MS = 120_000L
     // Demon pisze `TICK` co 5 s; 15 s daje dwa spóźnione znaki życia, zanim uznamy go za martwego.
     private const val HEARTBEAT_TIMEOUT_MS = 15_000L

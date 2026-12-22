@@ -120,6 +120,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="pl.teczar.szuflada.CALL_ENDED" />
+                <action android:name="pl.teczar.szuflada.CALL_SEGMENT_DONE" />
             </intent-filter>
         </receiver>
 
