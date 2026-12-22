@@ -328,7 +328,7 @@ object CallArmer {
         val log = File(dir, "daemon.log")
         while (waited < STOP_TIMEOUT_MS &&
             !File(dir, "audio.wav").exists() &&
-            !runCatching { log.readText().contains("DONE ") }.getOrDefault(false)
+            !daemonDone(runCatching { log.readText() }.getOrDefault(""))
         ) {
             delay(300)
             waited += 300
@@ -346,6 +346,17 @@ object CallArmer {
             "Nagranie zatrzymane, ale nie powstał wpis — sprawdź bibliotekę."
         }
     }
+
+    /**
+     * Czy demon skończył pracę — po wpisie w logu kontrolnym.
+     *
+     * Samo `DONE ` nie wystarcza: w trybie długożyjącym po pierwszej rozmowie log ma linię
+     * `BROADCAST pl.teczar.szuflada.CALL_SEGMENT_DONE at=…`, która zawiera `DONE ` (spacja po
+     * `DONE`). Pętla w `stopAndImport` kończyła się wtedy od razu, katalog kontrolny z
+     * `audio.stop` znikał, zanim demon go zobaczył, i demon żył dalej po „Zatrzymaj” (2026-12-22).
+     */
+    internal fun daemonDone(logText: String): Boolean =
+        logText.contains("DONE live at=") || logText.contains("DONE bytes=")
 
     private fun prefs(context: Context) =
         context.getSharedPreferences("calls", Context.MODE_PRIVATE)

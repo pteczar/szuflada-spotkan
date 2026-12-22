@@ -78,4 +78,22 @@ class LongLiveSessionTest {
         assertTrue(keep.exists())
         assertTrue(call.exists())
     }
+
+    @Test
+    fun `a segment broadcast line is not the daemon saying done`() {
+        // Po pierwszej rozmowie log kontrolny ma linię z `CALL_SEGMENT_DONE at=…` — zawiera
+        // `DONE ` i kiedyś kończyło to pętlę „Zatrzymaj” od razu, zanim demon zobaczył audio.stop.
+        assertFalse(
+            CallArmer.daemonDone(
+                "BROADCAST pl.teczar.szuflada.CALL_SEGMENT_DONE at=23:22:44\n" +
+                    "TICK bytes=0 ms=0 peak=0 window=0 at=23:23:10 live=idle"
+            )
+        )
+    }
+
+    @Test
+    fun `the real exit lines count as done`() {
+        assertTrue(CallArmer.daemonDone("TICK bytes=0 ms=0\nDONE live at=23:23:21"))
+        assertTrue(CallArmer.daemonDone("DONE bytes=1680000 wav=1680000 voipBytes=0 wall_ms=17000"))
+    }
 }
