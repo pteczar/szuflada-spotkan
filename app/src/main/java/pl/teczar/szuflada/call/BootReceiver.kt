@@ -56,11 +56,13 @@ class BootReceiver : BroadcastReceiver() {
         val lock = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_call)
             .setContentTitle("Nagrywanie rozmów jest wyłączone")
-            .setContentText("Po restarcie trzeba włączyć debugowanie bezprzewodowe. Dotknij, aby otworzyć opcje programisty.")
+            .setContentText("Po restarcie włącz Wi-Fi i debugowanie bezprzewodowe — potem nagrywanie działa cały dzień, także bez Wi-Fi.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "Telefon po restarcie wyłącza debugowanie bezprzewodowe. Wejdź w opcje programisty, " +
-                        "włącz „Debugowanie bezprzewodowe”, a potem uzbrój nagrywanie w Szufladzie."
+                    "Telefon po restarcie wyłącza debugowanie bezprzewodowe i zamyka bramę " +
+                        "nagrywania. Wejdź w opcje programisty, włącz „Debugowanie bezprzewodowe” " +
+                        "(z Wi-Fi), a potem uzbrój nagrywanie w Szufladzie — od tej chwili " +
+                        "nagrywanie rozmów działa już bez Wi-Fi, aż do następnego restartu."
                 )
             )
             .setContentIntent(open)

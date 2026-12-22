@@ -117,22 +117,78 @@ object CallArmer {
     }
 
     /**
-     * Najpierw próbuje portu bezprzewodowego (TLS, bez komputera), a gdy się nie uda — starej
-     * ścieżki `127.0.0.1:5555`. Kolejność jest istotna: 5555 po restarcie telefonu nie istnieje,
-     * a port bezprzewodowy żyje, gdy tylko debugowanie bezprzewodowe jest włączone.
+     * Kolejność dróg do adbd:
+     * 1. „Druga brama" ([LoopbackDoor]) — port z `adb tcpip:<port>`, jeśli jest już otwarty
+     *    w tym boocie telefonu: działa bez Wi-Fi i bez sieci.
+     * 2. Gdy brama jest zamknięta i jest Wi-Fi: wireless debugging (TLS) → prośba `tcpip:<port>`
+     *    → adbd restartuje się z portem bramy, łączymy się przez pętlę zwrotną.
+     * 3. W buildzie debugowalnym stara ścieżka `127.0.0.1:5555` (odzyskiwanie telefonu).
+     *
+     * Brama ginie po restarcie telefonu (`service.adb.tcp.port` nie jest trwałe), więc po każdym
+     * starcie otwiera ją pierwsze połączenie z Wi-Fi — potem nagrywanie działa już bez sieci.
      */
     private fun connect(adb: LocalAdb, context: Context) {
-        if (wifiConnected(context)) {
-            val failure = runCatching { adb.connectWireless() }.exceptionOrNull()
-            if (failure == null) return
+        val door = LoopbackDoor.port(context)
+        if (tryLoopbackDoor(adb, door)) return
+
+        if (!wifiConnected(context)) {
+            if (!pl.teczar.szuflada.BuildConfig.DEBUG) {
+                throw LocalAdb.Failure(
+                    "Brak Wi-Fi, a brama bezprzewodowa jest zamknięta — po restarcie telefonu " +
+                        "otwiera ją pierwsze połączenie z Wi-Fi. Włącz Wi-Fi choćby na chwilę " +
+                        "i uzbrój ponownie; potem nagrywanie działa już bez Wi-Fi."
+                )
+            }
+            adb.connect()
+            return
+        }
+
+        val failure = runCatching { adb.connectWireless() }.exceptionOrNull()
+        if (failure != null) {
             Log.w("Szuflada", "CALL arm: bezprzewodowo się nie udało (${failure.message})")
             // Ścieżka 5555 to zwykły tekst na wszystkich interfejsach: w wydaniu jej nie ma.
             // Zostaje w buildzie debugowalnym, żeby dało się odzyskać telefon po odwołaniu klucza.
             if (!pl.teczar.szuflada.BuildConfig.DEBUG) throw failure
-        } else if (!pl.teczar.szuflada.BuildConfig.DEBUG) {
-            throw LocalAdb.Failure("Brak Wi-Fi. Debugowanie bezprzewodowe wymaga sieci — włącz Wi-Fi i spróbuj ponownie.")
+            adb.connect()
+            return
         }
-        adb.connect()
+        openDoorOverWireless(adb, door)
+    }
+
+    /** Brama otwarta (port z `tcpip`): łączy się przez pętlę zwrotną, bez Wi-Fi. */
+    private fun tryLoopbackDoor(adb: LocalAdb, door: Int): Boolean = try {
+        adb.connect(port = door)
+        true
+    } catch (e: Throwable) {
+        adb.close()
+        false
+    }
+
+    /**
+     * Połączeni przez TLS: prosimy adbd o port bramy i czekamy, aż wstanie na nowo.
+     * Adbd restartuje się z `service.adb.tcp.port`, a nasze połączenie TLS pada razem z tym
+     * restartem — dlatego po prośbie zamykamy je i łączymy się od nowa przez pętlę.
+     */
+    private fun openDoorOverWireless(adb: LocalAdb, door: Int) {
+        val reply = adb.requestTcpip(door)
+        Log.i("Szuflada", "CALL arm: tcpip:$door -> ${reply.trim().ifEmpty { "brak odpowiedzi" }}")
+        adb.close()
+        var last: Throwable? = null
+        for (attempt in 1..24) {
+            Thread.sleep(250)
+            try {
+                adb.connect(port = door)
+                Log.i("Szuflada", "CALL arm: brama otwarta na 127.0.0.1:$door")
+                return
+            } catch (e: Throwable) {
+                last = e
+            }
+        }
+        throw LocalAdb.Failure(
+            "Debugowanie bezprzewodowe działa, ale adbd nie otworzył portu bramy ($door): " +
+                "${last?.message ?: "brak połączenia"}. Włącz i wyłącz „Debugowanie " +
+                "bezprzewodowe” w opcjach programisty i spróbuj ponownie."
+        )
     }
 
     private fun wifiConnected(context: Context): Boolean {
