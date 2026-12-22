@@ -1,8 +1,11 @@
 # PLAN-MOA-AUTH — app lock (fingerprint / device credential)
 
 Panel 2026-12-22: `panel_auth_20261222/panel_brief.md` → gemini-4-neon, gemini-4-hydrogen,
-gemini-3.5-flash-lite (deepseek-v4-pro pending). The decisions below are the merged verdict; the
-open questions for the owner are in §7.
+gemini-3.5-flash-lite, deepseek-v4-pro (4/4 answered). All four agree on the platform prompt +
+`DEVICE_CREDENTIAL` + no app PIN in v1, a gate over the whole app, `FLAG_SECURE` and untouched
+recording. deepseek differs on two points: lock on by default after the update, and a Compose PIN
+keypad on BOOX as the main track (its fingerprint „bywa zawodny”) — both listed in §7. The
+decisions below are the merged verdict; the open questions for the owner are in §7.
 
 ## 0. Owner request
 
@@ -106,6 +109,9 @@ prompt and the device credential own that.
    (`BIOMETRIC_STRONG or DEVICE_CREDENTIAL`; BOOX might then be PIN-only)?
 3. Own app PIN (e-ink keypad) at all, or is the **system device credential** enough?
 4. `FLAG_SECURE` also blocks your own screenshots/tests — acceptable?
+5. After the update the lock stays **off** until you switch it on (3 of 4 voices) — or should it be
+   on by default when the device has a secure lock (deepseek)?
+6. BOOX: trust its fingerprint (weak-class, may be flaky) or treat a PIN as the main track there?
 
 ## 8. Risks / pitfalls
 
