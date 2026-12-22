@@ -120,6 +120,15 @@ fun LibraryScreen(
         state.filters.query.takeIf { it.isNotBlank() }
     } else null
 
+    // Lista trzymała dawny pierwszy wiersz, gdy nowa rozmowa wpadała na górę (import po
+    // rozmowie w tle) — wracając do Szuflady nie było jej widać (#22). Zmiana pierwszego wpisu
+    // przewija listę na górę, żeby najnowsza rozmowa była na wierzchu.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val newestRowId = state.rows.firstOrNull()?.meeting?.id
+    androidx.compose.runtime.LaunchedEffect(newestRowId) {
+        if (newestRowId != null) listState.scrollToItem(0)
+    }
+
     // F13: odświeżenie przy wejściu do szuflady.
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.syncNow() }
 
@@ -298,6 +307,7 @@ fun LibraryScreen(
             ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                state = listState,
                 // Dolny zapas na przycisk nagrywania: podzielony przycisk jest wyższy od
                 // poprzedniego, a ostatni wiersz listy wjeżdżał pod niego.
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)

@@ -111,6 +111,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
     private val hits = MutableStateFlow<List<ContentHit>>(emptyList())
 
+    // Eagerly, nie WhileSubscribed: przy WhileSubscribed strumień bazy milknie po 5 s bez
+    // subskrybenta (aplikacja idzie w tło, gdy dzwoni telefon), a po powrocie lista zostawała
+    // ze starym stanem — wpis z wciągniętej rozmowy był w bazie, ale nie na liście (#22).
     val state: StateFlow<LibraryUiState> = combine(
         repo.observeMeetings().debounce(60),
         filters,
@@ -122,7 +125,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             hits = h,
             loading = false
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryUiState())
 
     /** Komunikat spoza listy (np. po przypisaniu PDF-a) — ten sam baner co po usunięciu. */
     fun showMessage(text: String) {
