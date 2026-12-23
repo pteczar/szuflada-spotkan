@@ -442,7 +442,7 @@
         <div class="tnode"><span class="tw">▾</span><span class="tname">Prezenty</span><span class="tcount">0</span></div>
         <div class="inner">
           <div style="padding:10px 8px;color:var(--muted);font-size:.84rem;line-height:1.45">
-            Brak wpisów w tej podgrupie.<br><span class="link" style="font-size:.82rem">Przenieś tu wpisy</span>
+            Brak wpisów w tej podgrupie.<br><span style="font-size:.8rem">Przytrzymaj wpis na liście i wybierz „Przenieś zaznaczone”.</span>
           </div>
         </div>
         <div class="tnode"><span class="tw">▸</span><span class="tname">Rodzina</span><span class="tcount">3</span></div>
@@ -910,7 +910,8 @@
     <p><b>Przełącznik Lista | Grupy jest widoczny zawsze</b> — inaczej nie dałoby się wejść w Grupy i utworzyć pierwszej grupy. Po utworzeniu pierwszej grupy widok przechodzi na Grupy (jednorazowo). Bez grup widok Grupy pokazuje kartę „Pogrupuj spotkania” + „Nowa grupa”.</p>
     <p><b>Wiersz grupy (poziom 1):</b> min. 48 dp, tło #EAEDE5, obwódka 1 dp #BABEB6, promień 8 dp, nazwa 18 sp / 600, licznik 13 sp monospace, strzałka ▸/▾ 12 sp. <b>Podgrupa:</b> wcięcie wewnątrz ramki grupy, nazwa 16 sp / 500, min. 44 dp, licznik 13 sp, linia 2 dp #BABEB6 przed wpisami podgrupy.</p>
     <p><b>Liczniki:</b> grupa = wpisy bezpośrednie + suma podgrup; podgrupa = jej wpisy. <b>Kolejność:</b> alfabetycznie (pl_PL), na 2. poziomie po podgrupach wpisy bezpośrednie od najnowszych.</p>
-    <p><b>Bez grupy:</b> wirtualna (bez rekordu), przypięta na górze, gdy niepusta, domyślnie rozwinięta — tam ląduje świeże nagranie i import.</p>
+    <p><b>Bez grupy:</b> wirtualna (bez rekordu), na górze, zwijalna (▸/▾). Domyślnie rozwinięta tylko wtedy, gdy nie ma żadnych grup; gdy grupy są — zwinięta. Świeże nagranie albo import automatycznie ją rozwija. Stan rozwinięcia w DataStore.</p>
+    <p><b>Runda 2 (challenge):</b> podgrupa ma 48 dp (nie 44); pasek filtrów zawija się przy 200% / wąskim ekranie; wiersz „Grupa:” na karcie max 2 linie + „Dodaj/Zmień ›” bez skracania; arkusz bez scrimu na e-ink (ramka 2 dp), max 480–560 dp, tap w grupę bez podgrup = od razu przypisz; snackbar nad paskiem nagrywania (5 s telefon, 8–10 s BOOX); wybrany wpis w drzewie BOOX belką 3 dp #963D26; liczby mnogie („1 wpis / 2–4 wpisy / 5+ wpisów”).</p>
     <p><b>Dotyk:</b> cały wiersz = rozwiń/zwiń; długie przytrzymanie wpisu = tryb zaznaczania. <b>TalkBack:</b> „CRE Tech, grupa, 12 wpisów, zwinięta”. <b>E Ink:</b> bez animacji, cieni, przezroczystości i ripple; zmiana stanu tylko natychmiastowa.</p>
     <p><b>Karta spotkania:</b> wiersz „Grupa: …” pod tytułem, 48 dp, ten sam na telefonie i BOOX; na BOOX „Zmień ›”.</p>
   </div>
