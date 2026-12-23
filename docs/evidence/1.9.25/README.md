@@ -58,9 +58,28 @@ fingers); BOOX without a reader goes straight to the PIN dialog.
    gate's). ✓
 8. **Recording continues while locked** — recording 22:58 → 23:09, HOME, 70 s (screen off,
    keyguard), unlock → screen `Nagrywanie` at **04:43**, notification 4101 alive. ✓
-9. **No screen lock** — not reproducible on the Moto (it has a PIN); covered by the pure
-   `canEnable(false)` test + the gate branch `canAuthenticate = false` („Wyłącz blokadę
-   aplikacji”). **BOOX: pending** (PIN only, no fingerprint).
+9. **No screen lock** — verified on BOOX before the PIN was set: `cmd lock_settings get-disabled` = true →
+   the Settings switch is **disabled** with the caption „Ustaw blokadę ekranu w Androidzie (kod PIN),
+   żeby włączyć blokadę aplikacji”. After the owner set the PIN, the caption disappeared and the
+   switch became enabled. **BOOX: verified** (PIN only, see below).
+
+## BOOX Note Air5 C (`e5775c75`, Android 15 / API 35) — 1.9.25 (220)
+
+- No screen lock at first (`cmd lock_settings get-disabled` → `true`) → switch disabled + caption
+  (item 9 pass). Owner set the screen PIN (`get-disabled` → `false`); after re-entering Settings the
+  caption was gone, switch enabled, toggled ON (`checked=true`), options and „Zablokuj teraz” shown.
+- „Zablokuj teraz” → system dialog `Odblokuj Szufladę` / **`Wpisz kod PIN`** — no fingerprint UI
+  (the vendor declares `android.hardware.fingerprint`, but the tablet is used with PIN only) →
+  owner PIN → content back.
+- Cold start (`am force-stop` → `am start`) → the PIN dialog opens by itself, no meeting titles in
+  the dump. After HOME (the system credential dialog ignores BACK) the gate shows a single
+  **„Odblokuj kodem PIN”** button — no second „Użyj kodu PIN” button because `hasBiometrics = false`;
+  tapping it opens the PIN dialog.
+- Background: 65 s → gate + PIN dialog; 4 s → no gate (library).
+- FLAG_SECURE: `screencap` while locked → black PNG 1860×2480 (mean 0.0, 23 521 B);
+  `dumpsys window` `fl=… SECURE …`.
+- Not repeated on BOOX: recording-while-locked and the share/notification payloads (verified on the
+  Moto; same code path, UI-independent).
 10. **Unit tests** — 335 / 0 (`AuthLockPolicyTest` 8). ✓
 
 ## Cleanup
