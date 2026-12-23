@@ -7,6 +7,8 @@ import android.net.Uri
 import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +34,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import pl.teczar.szuflada.auth.AppLock
+import pl.teczar.szuflada.auth.AuthLockPolicy
+import pl.teczar.szuflada.auth.AuthPrompt
 import pl.teczar.szuflada.data.PdfShareInbox
 import pl.teczar.szuflada.data.PdfShareProblem
 import pl.teczar.szuflada.data.PdfShareRules
@@ -43,6 +48,7 @@ import pl.teczar.szuflada.data.TxtCandidate
 import pl.teczar.szuflada.rec.RecordingRepository
 import pl.teczar.szuflada.ui.library.LibraryScreen
 import pl.teczar.szuflada.ui.library.LibraryViewModel
+import pl.teczar.szuflada.ui.lock.LockGate
 import pl.teczar.szuflada.ui.meeting.MeetingScreen
 import pl.teczar.szuflada.ui.meeting.MeetingViewModel
 import pl.teczar.szuflada.ui.rec.RecordingScreen
@@ -97,6 +103,14 @@ class MainActivity : ComponentActivity() {
     /** Komunikat po przypisaniu PDF-a — biblioteka pokazuje go nad listą. */
     private var libraryMessage by mutableStateOf<String?>(null)
 
+    /** Warstwa uwierzytelnienia (#33): czy aplikacja jest teraz zasłonięta bramką. */
+    private var locked by mutableStateOf(false)
+    /** Kiedy aplikacja poszła w tło — z tego wynika „blokuj ponownie po X” (AuthLockPolicy). */
+    private var lastStopElapsed = 0L
+    /** Okno odblokowania pokazane już w tej blokadzie — bez tego wracałoby po anulowaniu. */
+    private var autoPrompted = false
+    private var authenticating = false
+
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecording() else micDenied = true
     }
@@ -123,6 +137,8 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = true
         }
         ServiceLocator.init(this)
+        locked = AuthLockPolicy.coldStartLocked(AppLock.isEnabled(this))
+        applySecureFlag()
         requestNotificationsIfNeeded()
         // Wejście do aplikacji ma pokazać rozmowę, która właśnie się skończyła. Wcześniej import
         // uruchamiał się tylko przy starcie procesu, więc powrót do działającej apki dawał pustą
@@ -173,60 +189,83 @@ class MainActivity : ComponentActivity() {
                 }
             }
             SzufladaTheme(darkTheme = darkTheme) {
-                AppRoot(
-                    activity = this,
-                    themeMode = themeMode,
-                    onThemeMode = { mode ->
-                        themeMode = mode
-                        ServiceLocator.settings.themeMode = mode
-                    },
-                    screen = screen,
-                    libraryMessage = libraryMessage,
-                    onLibraryMessageShown = { libraryMessage = null },
-                    onNavigate = { screen = it },
-                    onAttachPdfDone = { message ->
-                        consumeShareIntent()
-                        libraryMessage = message
-                        screen = Screen.Library
-                    },
-                    onAssignTxtDone = { message ->
-                        consumeShareIntent()
-                        libraryMessage = message
-                        screen = Screen.Library
-                    },
-                    onOpenAssignTxt = {
-                        screen = Screen.AssignTxt(UUID.randomUUID().toString())
-                    },
-                    onRequestMic = { requestMicAndStart() },
-                    onRecordStart = { startRecording() },
-                    onArmCall = { armCallRecording() },
-                    onRecordStop = {
-                        val expected = RecordingRepository.lastCompletedMeetingId.value
-                        RecordingRepository.stop(this)
-                        screen = Screen.Library
-                        openMeetingWhenFinished(expected)
-                    }
-                )
-                if (micDenied) {
-                    AlertDialog(
-                        onDismissRequest = { micDenied = false },
-                        title = { Text("Bez mikrofonu nie nagrasz spotkania") },
-                        text = { Text("Aplikacja potrzebuje dostępu do mikrofonu. Włącz go w ustawieniach systemowych i wróć tutaj.") },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                micDenied = false
-                                startActivity(
-                                    Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.fromParts("package", packageName, null)
-                                    )
-                                )
-                            }) { Text("Otwórz ustawienia") }
+                if (locked) {
+                    LockGate(
+                        canAuthenticate = AppLock.canAuthenticate(this),
+                        onShown = { maybePromptUnlock() },
+                        onUnlock = {
+                            autoPrompted = true
+                            runUnlockPrompt()
                         },
-                        dismissButton = {
-                            TextButton(onClick = { micDenied = false }) { Text("Zamknij") }
+                        // Gdy w Androidzie nie ma już blokady ekranu, nie ma czym odblokować —
+                        // zamiast zamykać użytkownika na zawsze, pozwalamy wyłączyć blokadę.
+                        onDisableLock = {
+                            AppLock.setEnabled(this, false)
+                            locked = false
+                            applySecureFlag()
                         }
                     )
+                } else {
+                    AppRoot(
+                        activity = this,
+                        themeMode = themeMode,
+                        onThemeMode = { mode ->
+                            themeMode = mode
+                            ServiceLocator.settings.themeMode = mode
+                        },
+                        screen = screen,
+                        libraryMessage = libraryMessage,
+                        onLibraryMessageShown = { libraryMessage = null },
+                        onNavigate = { screen = it },
+                        onAttachPdfDone = { message ->
+                            consumeShareIntent()
+                            libraryMessage = message
+                            screen = Screen.Library
+                        },
+                        onAssignTxtDone = { message ->
+                            consumeShareIntent()
+                            libraryMessage = message
+                            screen = Screen.Library
+                        },
+                        onOpenAssignTxt = {
+                            screen = Screen.AssignTxt(UUID.randomUUID().toString())
+                        },
+                        onRequestMic = { requestMicAndStart() },
+                        onRecordStart = { startRecording() },
+                        onArmCall = { armCallRecording() },
+                        onRecordStop = {
+                            val expected = RecordingRepository.lastCompletedMeetingId.value
+                            RecordingRepository.stop(this)
+                            screen = Screen.Library
+                            openMeetingWhenFinished(expected)
+                        },
+                        onAppLockChanged = { applySecureFlag() },
+                        onLockNow = {
+                            locked = true
+                            autoPrompted = false
+                        }
+                    )
+                    if (micDenied) {
+                        AlertDialog(
+                            onDismissRequest = { micDenied = false },
+                            title = { Text("Bez mikrofonu nie nagrasz spotkania") },
+                            text = { Text("Aplikacja potrzebuje dostępu do mikrofonu. Włącz go w ustawieniach systemowych i wróć tutaj.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    micDenied = false
+                                    startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", packageName, null)
+                                        )
+                                    )
+                                }) { Text("Otwórz ustawienia") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { micDenied = false }) { Text("Zamknij") }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -236,6 +275,69 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Powrót do aplikacji po rozmowie: wciągnij sesje, które demon zdążył zamknąć.
         pl.teczar.szuflada.call.CallImporter.importPending(this)
+    }
+
+    /** Powrót z tła: blokada ponownie, jeśli minął wybrany czas (AuthLockPolicy). */
+    override fun onStart() {
+        super.onStart()
+        val awayMs = SystemClock.elapsedRealtime() - lastStopElapsed
+        if (!locked && AuthLockPolicy.relockOnReturn(
+                AppLock.isEnabled(this),
+                AppLock.timeoutMs(this),
+                awayMs
+            )
+        ) {
+            locked = true
+            autoPrompted = false
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lastStopElapsed = SystemClock.elapsedRealtime()
+    }
+
+    /** Fokus okna przychodzi po starcie aktywności — dopiero wtedy system przyjmie okno odblokowania. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) maybePromptUnlock()
+    }
+
+    /** FLAG_SECURE przy włączonej blokadzie: bez miniatury w ostatnich aplikacjach i bez zrzutów (#35). */
+    private fun applySecureFlag() {
+        if (AppLock.isEnabled(this)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    /**
+     * Okno odblokowania pokazujemy raz na blokadę i tylko przy fokusie okna — po anulowaniu
+     * użytkownik zostaje na bramce z przyciskiem „Odblokuj” (inaczej okno wracałoby w kółko).
+     */
+    private fun maybePromptUnlock() {
+        if (!locked || autoPrompted || authenticating) return
+        if (!AppLock.isEnabled(this)) {
+            locked = false
+            return
+        }
+        if (!hasWindowFocus()) return
+        autoPrompted = true
+        runUnlockPrompt()
+    }
+
+    private fun runUnlockPrompt() {
+        if (authenticating) return
+        authenticating = true
+        val shown = AuthPrompt.authenticate(this) { unlocked ->
+            authenticating = false
+            if (unlocked) {
+                locked = false
+                autoPrompted = false
+            }
+        }
+        if (!shown) authenticating = false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -478,7 +580,9 @@ private fun AppRoot(
     onRequestMic: () -> Unit,
     onRecordStart: () -> Unit,
     onRecordStop: () -> Unit,
-    onArmCall: () -> Unit = {}
+    onArmCall: () -> Unit = {},
+    onAppLockChanged: () -> Unit = {},
+    onLockNow: () -> Unit = {}
 ) {
     val recording by RecordingRepository.state.collectAsStateWithLifecycle()
     // Stan uzbrojenia zmienia się poza interfejsem (demon, restarty) — odświeżamy go co 3 s,
@@ -596,7 +700,9 @@ private fun AppRoot(
                 onOpenFolders = { onNavigate(Screen.FolderBrowser(forNotes = false)) },
                 onPickNotesFolder = { onNavigate(Screen.FolderBrowser(forNotes = true)) },
                 onOpenHelp = { onNavigate(Screen.Help) },
-                onOpenPairing = { onNavigate(Screen.Pairing) }
+                onOpenPairing = { onNavigate(Screen.Pairing) },
+                onAppLockChanged = onAppLockChanged,
+                onLockNow = onLockNow
             )
         }
         Screen.Pairing -> pl.teczar.szuflada.ui.pairing.PairingScreen(

@@ -111,7 +111,9 @@ prompt and the device credential own that.
 4. `FLAG_SECURE` also blocks your own screenshots/tests — acceptable?
 5. After the update the lock stays **off** until you switch it on (3 of 4 voices) — or should it be
    on by default when the device has a secure lock (deepseek)?
-6. BOOX: trust its fingerprint (weak-class, may be flaky) or treat a PIN as the main track there?
+6. ~~BOOX fingerprint~~ — decided by the owner 2026-12-23: **BOOX has no fingerprint reader; PIN only**.
+   `BIOMETRIC_WEAK or DEVICE_CREDENTIAL` covers it: the system prompt falls back to the device PIN
+   (needs a PIN lock screen set on the tablet).
 
 ## 8. Risks / pitfalls
 

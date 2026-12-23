@@ -25,12 +25,16 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.teczar.szuflada.BuildConfig
+import pl.teczar.szuflada.auth.AppLock
+import pl.teczar.szuflada.auth.AuthLockPolicy
 import pl.teczar.szuflada.data.ServiceLocator
 import pl.teczar.szuflada.ui.components.DividerSoft
 import pl.teczar.szuflada.ui.components.MetaText
@@ -53,7 +57,9 @@ fun SettingsScreen(
     themeMode: String = "system",
     onThemeMode: (String) -> Unit = {},
     onOpenHelp: () -> Unit = {},
-    onOpenPairing: () -> Unit = {}
+    onOpenPairing: () -> Unit = {},
+    onAppLockChanged: () -> Unit = {},
+    onLockNow: () -> Unit = {}
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -64,11 +70,18 @@ fun SettingsScreen(
     var confirmRevoke by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf(false)
     }
+    // Warstwa uwierzytelnienia (#34): blokada aplikacji i „Blokuj ponownie”.
+    var appLockAvailable by remember { mutableStateOf(AppLock.canAuthenticate(context)) }
+    var appLockEnabled by remember { mutableStateOf(AppLock.isEnabled(context)) }
+    var appLockTimeout by remember { mutableStateOf(AppLock.timeoutMs(context)) }
     val hasTelephony = context.packageManager
         .hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY)
 
     // Po powrocie z przeglądarki folderów nazwa biblioteki musi być aktualna.
-    LaunchedEffect(Unit) { vm.refresh(); vm.refreshDndAccess() }
+    LaunchedEffect(Unit) {
+        vm.refresh(); vm.refreshDndAccess()
+        appLockAvailable = AppLock.canAuthenticate(context)
+    }
 
     Scaffold(
         containerColor = SzufladaColors.Surface,
@@ -185,6 +198,67 @@ fun SettingsScreen(
             SecondaryAction("Otwórz pomoc", onOpenHelp)
             DividerSoft()
 
+            // Blokada aplikacji (#34): cały ekran zasłonięty do czasu odcisku/PIN.
+            Text("Bezpieczeństwo", style = MaterialTheme.typography.titleMedium)
+            MetaText(
+                "Blokada aplikacji zasłania listę spotkań, transkrypty i odsłuch, dopóki nie " +
+                    "potwierdzisz tożsamości odciskiem palca albo kodem PIN. Nagrywanie spotkań " +
+                    "i rozmów działa dalej, także przy zablokowanej aplikacji."
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(
+                    "Blokada aplikacji",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                androidx.compose.material3.Switch(
+                    checked = appLockEnabled,
+                    enabled = appLockAvailable,
+                    onCheckedChange = { value ->
+                        appLockEnabled = value
+                        AppLock.setEnabled(context, value)
+                        onAppLockChanged()
+                    }
+                )
+            }
+            if (!appLockAvailable) {
+                MetaText(
+                    "Ustaw blokadę ekranu w Androidzie (kod PIN), żeby włączyć blokadę aplikacji. " +
+                        "Bez niej system nie ma czym potwierdzić tożsamości."
+                )
+            }
+            if (appLockEnabled) {
+                Text(
+                    "Blokuj ponownie po wyjściu z aplikacji",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AuthLockPolicy.TIMEOUTS.forEach { (ms, label) ->
+                        val onClick: () -> Unit = {
+                            appLockTimeout = ms
+                            AppLock.setTimeoutMs(context, ms)
+                        }
+                        if (ms == appLockTimeout) {
+                            PrimaryAction(label, onClick)
+                        } else {
+                            SecondaryAction(label, onClick)
+                        }
+                    }
+                }
+                SecondaryAction("Zablokuj teraz", onLockNow)
+            }
+            MetaText(
+                "Blokada chroni tylko ekran aplikacji. Nie szyfruje plików na dysku telefonu " +
+                    "ani nie zastępuje hasła do konta Google."
+            )
+
+            DividerSoft()
             Text("Konto", style = MaterialTheme.typography.titleMedium)
             when {
                 !state.configured -> {

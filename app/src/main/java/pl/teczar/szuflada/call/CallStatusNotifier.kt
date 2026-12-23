@@ -1,5 +1,6 @@
 package pl.teczar.szuflada.call
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -72,6 +73,9 @@ object CallStatusNotifier {
     private fun build(context: Context, directory: String, live: Boolean) =
         NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_call)
+        // Zablokowany ekran pokazuje tylko neutralną wersję (#35).
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setPublicVersion(publicVersion(context))
         .setContentTitle(
             if (live) "Nagrywam każdą rozmowę do wyłączenia" else "Szuflada nagrywa rozmowy"
         )
@@ -95,6 +99,15 @@ object CallStatusNotifier {
         .setContentIntent(openApp(context))
         .addAction(0, "Stop", stopAction(context))
         .build()
+
+    /** Neutralna wersja na zablokowany ekran (#35). */
+    private fun publicVersion(context: Context): Notification =
+        NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_call)
+            .setContentTitle("Szuflada")
+            .setContentText("Nagrywanie rozmów w toku")
+            .setOngoing(true)
+            .build()
 
     private fun since(directory: String): String {
         val name = directory.substringAfterLast('/')

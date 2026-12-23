@@ -64,6 +64,9 @@ internal object RecordingNotifier {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Nagrywanie spotkania")
             .setContentText(text)
+            // Zablokowany ekran nie pokazuje szczegółów nagrania — tylko neutralną wersję (#35).
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             // Chronometr systemowy zamiast ręcznego przepisywania tekstu: licznik w pasku
@@ -99,6 +102,8 @@ internal object RecordingNotifier {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Nagranie wstrzymane")
             .setContentText("Pauza · ${formatDuration(elapsedMs)}")
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -130,6 +135,7 @@ internal object RecordingNotifier {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title)
             .setContentText(text)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -150,6 +156,7 @@ internal object RecordingNotifier {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Nie udało się nagrać")
             .setContentText(message)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
@@ -158,6 +165,15 @@ internal object RecordingNotifier {
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(FAILED_ID, notification) }
     }
+
+    /** Neutralna wersja na zablokowany ekran: bez tytułu spotkania i bez szczegółów nagrania (#35). */
+    private fun publicVersion(context: Context): Notification =
+        NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Szuflada")
+            .setContentText("Nagrywanie w toku")
+            .setOngoing(true)
+            .build()
 
     fun cancelFinished(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(FINISHED_ID) }
