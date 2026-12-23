@@ -107,9 +107,10 @@ class MainActivity : ComponentActivity() {
     private var locked by mutableStateOf(false)
     /** Kiedy aplikacja poszła w tło — z tego wynika „blokuj ponownie po X” (AuthLockPolicy). */
     private var lastStopElapsed = 0L
-    /** Okno odblokowania pokazane już w tej blokadzie — bez tego wracałoby po anulowaniu. */
-    private var autoPrompted = false
+    /** Trwa okno odblokowania — chroni przed podwójnym pokazaniem tego samego okna. */
     private var authenticating = false
+    /** Okno odcisku pokazane już w tej blokadzie — po nim bramka pokazuje przyciski (Odblokuj / PIN). */
+    private var autoPrompted = false
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecording() else micDenied = true
@@ -192,10 +193,15 @@ class MainActivity : ComponentActivity() {
                 if (locked) {
                     LockGate(
                         canAuthenticate = AppLock.canAuthenticate(this),
+                        hasBiometrics = AppLock.hasBiometrics(this),
                         onShown = { maybePromptUnlock() },
                         onUnlock = {
                             autoPrompted = true
                             runUnlockPrompt()
+                        },
+                        onPin = {
+                            autoPrompted = true
+                            runPinPrompt()
                         },
                         // Gdy w Androidzie nie ma już blokady ekranu, nie ma czym odblokować —
                         // zamiast zamykać użytkownika na zawsze, pozwalamy wyłączyć blokadę.
@@ -313,8 +319,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Okno odblokowania pokazujemy raz na blokadę i tylko przy fokusie okna — po anulowaniu
-     * użytkownik zostaje na bramce z przyciskiem „Odblokuj” (inaczej okno wracałoby w kółko).
+     * Okno odcisku pokazujemy raz na blokadę i tylko przy fokusie okna — po anulowaniu
+     * użytkownik zostaje na bramce z przyciskami „Odblokuj” i „Użyj kodu PIN” (inaczej
+     * okno wracałoby w kółko).
      */
     private fun maybePromptUnlock() {
         if (!locked || autoPrompted || authenticating) return
@@ -331,6 +338,20 @@ class MainActivity : ComponentActivity() {
         if (authenticating) return
         authenticating = true
         val shown = AuthPrompt.authenticate(this) { unlocked ->
+            authenticating = false
+            if (unlocked) {
+                locked = false
+                autoPrompted = false
+            }
+        }
+        if (!shown) authenticating = false
+    }
+
+    /** „Użyj kodu PIN” na bramce: okno samego PIN-u, bez czekania na odcisk (np. spocone palce). */
+    private fun runPinPrompt() {
+        if (authenticating) return
+        authenticating = true
+        val shown = AuthPrompt.authenticatePin(this) { unlocked ->
             authenticating = false
             if (unlocked) {
                 locked = false

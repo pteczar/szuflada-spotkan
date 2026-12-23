@@ -59,4 +59,12 @@ object AppLock {
         pl.teczar.szuflada.rec.RecLog.event("applock.can.err ${e.javaClass.simpleName} ${e.message}")
         false
     }
+
+    /** Czy na urządzeniu jest włączony odcisk/twarz (BOOX: nie — zostaje sam kod PIN). */
+    fun hasBiometrics(context: Context): Boolean = runCatching {
+        val manager = context.getSystemService(BiometricManager::class.java)
+        manager != null &&
+            manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+            BiometricManager.BIOMETRIC_SUCCESS
+    }.getOrDefault(false)
 }

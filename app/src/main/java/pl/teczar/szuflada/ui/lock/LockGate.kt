@@ -28,12 +28,19 @@ import pl.teczar.szuflada.ui.theme.SzufladaSpace
  * tożsamości odciskiem palca albo kodem PIN. Podmieniamy cały ekran
  * (`if (locked) LockGate(...) else AppRoot(...)`), a nie nakładamy bramki nad treścią —
  * inaczej tytuły spotkań zostawałyby w drzewie UI (uiautomator, TalkBack).
+ *
+ * Na wejściu okno odcisku otwiera się samo (`onShown`). Po jego zamknięciu (anulowanie,
+ * zły odcisk, timeout) zostają przyciski: „Odblokuj” — odcisk jeszcze raz, oraz
+ * „Użyj kodu PIN” — dla spoconych palców / gdy odcisk nie działa. Na BOOX-ie bez odcisku
+ * (`hasBiometrics = false`) od razu idzie PIN, a przycisk nazywa się „Odblokuj kodem PIN”.
  */
 @Composable
 fun LockGate(
     canAuthenticate: Boolean,
+    hasBiometrics: Boolean,
     onShown: () -> Unit = {},
     onUnlock: () -> Unit,
+    onPin: () -> Unit,
     onDisableLock: () -> Unit
 ) {
     // Bramka pojawiła się w kompozycji — poproś o okno odblokowania, jeśli okno ma fokus.
@@ -59,20 +66,30 @@ fun LockGate(
                     textAlign = TextAlign.Center
                 )
                 MetaText(
-                    if (canAuthenticate) {
-                        "Odblokuj odciskiem palca lub kodem PIN, żeby zobaczyć spotkania."
-                    } else {
-                        "Blokada ekranu w Androidzie jest wyłączona, więc nie ma czym odblokować " +
-                            "aplikacji. Włącz PIN ekranu blokady w ustawieniach systemowych — " +
-                            "albo wyłącz blokadę aplikacji."
+                    when {
+                        !canAuthenticate ->
+                            "Blokada ekranu w Androidzie jest wyłączona, więc nie ma czym odblokować " +
+                                "aplikacji. Włącz PIN ekranu blokady w ustawieniach systemowych — " +
+                                "albo wyłącz blokadę aplikacji."
+                        hasBiometrics ->
+                            "Odblokuj odciskiem palca lub kodem PIN, żeby zobaczyć spotkania."
+                        else ->
+                            "Wpisz kod PIN ekranu blokady, żeby zobaczyć spotkania."
                     }
                 )
                 if (canAuthenticate) {
                     PrimaryAction(
-                        "Odblokuj",
+                        if (hasBiometrics) "Odblokuj" else "Odblokuj kodem PIN",
                         onUnlock,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     )
+                    if (hasBiometrics) {
+                        SecondaryAction(
+                            "Użyj kodu PIN",
+                            onPin,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        )
+                    }
                 } else {
                     SecondaryAction(
                         "Wyłącz blokadę aplikacji",
