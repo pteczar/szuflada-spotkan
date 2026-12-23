@@ -1,0 +1,921 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Szuflada spotkań — makiety: grupy i podgrupy</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #1c201d; --muted: #535953; --rule: #babeb6; --frame: #656a64; --hi: #eaede5;
+    --paper: #fafbf7; --ppaper: #fffefa; --tpaper: #f7f8f4; --accent: #963d26;
+    --danger: #8c2f1b; --ok: #2e5b3e;
+    font-family: Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--ink); background: #e9ece5; font-synthesis: none;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1256px; margin: auto; padding: 36px 28px 80px; }
+  h1, h2, h3, h4, p { margin: 0; }
+  .page-head { border-bottom: 1px solid #969e92; padding-bottom: 22px; margin-bottom: 28px; }
+  .page-head small { font-size: .86rem; color: var(--muted); }
+  .page-head h1 { margin: 6px 0 10px; font-size: clamp(1.9rem, 3.4vw, 3rem); line-height: 1.08; letter-spacing: -.03em; }
+  .page-head p { max-width: 76ch; line-height: 1.55; color: #2c312d; }
+  .page-head .tokens { margin-top: 10px; font-size: .8rem; color: var(--muted); }
+
+  figure { margin: 0 0 40px; }
+  figcaption { padding: 20px 0 10px; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+  figcaption strong { font-size: 1rem; }
+  figcaption span { font-size: .875rem; color: var(--muted); flex: 1 1 480px; line-height: 1.5; }
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px; align-items: start; }
+  @media (max-width: 880px) { .pair { grid-template-columns: 1fr; } }
+
+  /* ——— ramki urządzeń ——— */
+  .phone { background: var(--ppaper); border: 3px solid #343a35; border-radius: 30px; overflow: hidden; max-width: 396px; margin: 0 auto; }
+  .phone-top { display: flex; justify-content: space-between; font-size: .7rem; padding: 7px 20px 1px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tablet { background: var(--tpaper); border: 2px solid #333a34; border-left-width: 12px; border-radius: 16px; overflow: hidden; margin: 0 auto 22px; max-width: 1060px; }
+  .tablet-top { display: flex; justify-content: space-between; font-size: .74rem; padding: 8px 22px 4px; color: var(--muted); }
+
+  /* ——— typografia i chrom aplikacji ——— */
+  .appbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px 4px 18px; min-height: 50px; border-bottom: 1px solid var(--rule); }
+  .appbar .ttl { font-size: 1.42rem; font-weight: 660; letter-spacing: -.015em; }
+  .icons { display: flex; gap: 7px; font-size: 1rem; color: var(--ink); }
+  .icons i { font-style: normal; opacity: .9; width: 34px; height: 34px; display: inline-grid; place-content: center; }
+  .fbar { padding: 9px 14px 7px; display: flex; flex-direction: column; gap: 7px; }
+  .seg { display: flex; border: 1px solid var(--frame); border-radius: 8px; overflow: hidden; }
+  .seg span { flex: 1; text-align: center; padding: 6px 0 7px; font-size: .84rem; font-weight: 620; color: var(--muted); }
+  .seg span.on { background: var(--hi); color: var(--ink); font-weight: 740; box-shadow: inset 0 0 0 2px var(--ink); }
+  .seg.inline { display: inline-flex; }
+  .seg.inline span { flex: none; padding: 6px 11px 7px; }
+  .field { display: flex; align-items: center; gap: 9px; border: 1px solid var(--rule); border-radius: 8px; padding: 9px 12px; color: var(--muted); font-size: .86rem; min-height: 42px; }
+  .field b { font-weight: 520; color: var(--muted); }
+  .rowline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--frame); border-radius: 8px; padding: 7px 12px; min-height: 42px; font-size: .84rem; font-weight: 620; background: none; }
+  .btn.fill { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.danger { color: var(--danger); border-color: var(--danger); }
+  .divider { height: 1px; background: var(--rule); }
+
+  /* ——— wiersz spotkania (odwzorowanie dzisiejszej listy) ——— */
+  .mrow { display: flex; gap: 11px; padding: 11px 16px 12px 18px; align-items: flex-start; }
+  .mside { width: 18px; flex: none; text-align: center; font-size: 1rem; padding-top: 1px; }
+  .mmain { flex: 1; min-width: 0; }
+  .mtop { display: flex; gap: 8px; align-items: flex-start; }
+  .mtitle { flex: 1; font-size: 1.02rem; font-weight: 560; line-height: 1.22; }
+  .marr { color: var(--muted); font-size: 1.15rem; line-height: 1; }
+  .mmeta { font-size: .8rem; color: var(--muted); margin-top: 3px; font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px 6px; margin-top: 7px; }
+  .chip { border: 1px solid var(--rule); border-radius: 6px; padding: 3px 8px; font-size: .72rem; color: var(--muted); line-height: 1.25; white-space: nowrap; }
+  .chip.ok { color: var(--ok); border-color: var(--ok); }
+  .chip.warn { color: var(--danger); border-color: var(--danger); }
+
+  /* ——— drzewko grup ——— */
+  .grp-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px 2px 18px; color: var(--muted); font-size: .72rem; letter-spacing: .08em; }
+  .grp-head b { font-weight: 620; }
+  .link { color: var(--ink); font-size: .82rem; font-weight: 620; letter-spacing: 0; text-decoration: underline; text-underline-offset: 3px; }
+  .tree { padding: 4px 14px 0 14px; }
+  .tnode { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+  .tw { width: 14px; flex: none; color: var(--ink); font-size: .78rem; text-align: center; }
+  .tname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tcount { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
+  .g1 { background: var(--hi); border: 1px solid var(--rule); border-radius: 8px; padding: 0 12px; margin-top: 8px; }
+  .g1 .tname { font-size: 1.05rem; font-weight: 640; }
+  .g1.open { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .g1.plain { background: none; border-color: transparent; padding-left: 2px; }
+  .g1.plain .tname { color: var(--muted); font-weight: 560; font-size: .98rem; }
+  /* dzieci grupy: 2 dp linia łącząca, wcięcie, wyraźnie pod rodzicem */
+  .gsub { margin: 0 0 10px 0; border: 1px solid var(--rule); border-top: 0; border-radius: 0 0 8px 8px; padding: 4px 6px 6px 10px; }
+  .gsub .tnode { min-height: 44px; padding-right: 4px; }
+  .gsub .tname { font-size: .95rem; font-weight: 540; }
+  .gsub .inner { margin-left: 12px; border-left: 2px solid var(--rule); padding-left: 8px; }
+  .gitems { margin: 2px 0 6px 0; }
+  .gitems .mrow { padding: 9px 8px 10px 8px; }
+  .gitems .mtitle { font-size: .95rem; }
+  .hint { color: var(--muted); font-size: .78rem; padding: 8px 18px 10px; line-height: 1.45; }
+  .banner { margin: 8px 14px 2px; border: 1px solid var(--frame); border-radius: 8px; padding: 9px 12px; display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: .8rem; }
+  .banner b { font-weight: 620; }
+  .snack { margin: 10px 14px 4px; background: var(--ink); color: #fff; border-radius: 8px; padding: 10px 14px; font-size: .8rem; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+  .snack u { color: #fff; font-weight: 640; text-underline-offset: 3px; }
+
+  /* ——— dolny pasek nagrywania / zaznaczania ——— */
+  .bottombar { border-top: 1px solid var(--rule); padding: 10px 14px; }
+  .recbtn { display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--accent); color: #fff; border-radius: 999px; min-height: 48px; font-weight: 640; font-size: .93rem; }
+  .recbtn i { width: 10px; height: 10px; border-radius: 50%; background: #fff; display: inline-block; font-style: normal; }
+  .recbtn.ghost { background: none; color: var(--ink); border: 1px solid var(--frame); font-weight: 600; }
+  .checkbox { width: 20px; height: 20px; flex: none; border: 1.6px solid var(--ink); border-radius: 4px; display: inline-grid; place-content: center; font-size: 13px; line-height: 1; }
+  .checkbox.on { background: var(--ink); color: #fff; }
+
+  /* ——— arkusz „Przenieś do…” ——— */
+  .sheet { border: 1px solid var(--rule); border-top-left-radius: 14px; border-top-right-radius: 14px; background: var(--ppaper); }
+  .sheet .grab { width: 34px; height: 4px; border-radius: 2px; background: var(--rule); margin: 8px auto 2px; }
+  .sheet h4 { font-size: 1.12rem; font-weight: 640; padding: 6px 18px 2px; }
+  .sheet .sub { color: var(--muted); font-size: .78rem; padding: 0 18px 8px; }
+  .sheet .opt { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 18px; border-top: 1px solid var(--rule); }
+  .sheet .opt .nm { flex: 1; font-size: .96rem; }
+  .sheet .opt .ds { color: var(--muted); font-size: .78rem; margin-top: 1px; }
+  .sheet .opt .cnt { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+  .sheet .newrow { display: flex; gap: 8px; padding: 10px 18px 14px; border-top: 1px solid var(--rule); align-items: center; }
+  .sheet .inp { flex: 1; border: 1px solid var(--frame); border-radius: 8px; padding: 9px 11px; font-size: .9rem; color: var(--ink); background: #fff; }
+  .sheet .inp.focus { border: 2px solid var(--ink); }
+  .sheet .inp .help { font-size: .72rem; color: var(--danger); margin-top: 3px; }
+
+  /* ——— ekran „Zarządzaj grupami” i dialogi ——— */
+  .mgrow { display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-top: 1px solid var(--rule); }
+  .mgrow .nm { flex: 1; font-size: .98rem; font-weight: 580; }
+  .mgrow .q { font-size: .76rem; color: var(--muted); }
+  .mgsub { display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 34px; border-top: 1px solid #d6d9d1; }
+  .mgsub .nm { flex: 1; font-size: .92rem; }
+  .mgsub2 { display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 52px; border-top: 1px solid #e2e5dd; font-size: .9rem; }
+  .mgsub2 .nm { flex: 1; }
+  .mgact { color: var(--ink); font-size: .78rem; font-weight: 620; text-decoration: underline; text-underline-offset: 3px; }
+  .dialog-wrap { padding: 26px 14px 22px; }
+  .dialog { background: #fff; border: 1px solid var(--frame); border-radius: 12px; padding: 18px 18px 10px; max-width: 320px; margin: 0 auto; }
+  .dialog h4 { font-size: 1.05rem; font-weight: 640; margin-bottom: 8px; }
+  .dialog p { font-size: .84rem; line-height: 1.45; color: #2c312d; }
+  .dialog .inp { border: 2px solid var(--ink); border-radius: 8px; padding: 9px 10px; font-size: .9rem; margin: 10px 0 4px; }
+  .dialog .help { font-size: .74rem; color: var(--muted); }
+  .dialog .help.err { color: var(--danger); }
+  .dialog .acts { display: flex; justify-content: flex-end; gap: 6px; padding-top: 10px; }
+  .ta { font-size: .84rem; font-weight: 640; padding: 9px 10px; }
+
+  /* ——— BOOX: dwie kolumny ——— */
+  .tp-wrap { display: grid; grid-template-columns: 44% 56%; min-height: 640px; }
+  .tp-left { border-right: 1px solid var(--rule); padding-bottom: 10px; }
+  .tp-right { padding: 22px 26px; }
+  .crumb { display: flex; align-items: center; gap: 8px; padding: 10px 16px 8px 14px; color: var(--muted); font-size: .84rem; border-bottom: 1px solid var(--rule); }
+  .crumb b { color: var(--ink); font-weight: 640; }
+  .backarr { border: 1px solid var(--frame); border-radius: 8px; min-width: 40px; min-height: 40px; display: inline-grid; place-content: center; font-size: .95rem; color: var(--ink); }
+  .card-date { font-size: .84rem; color: var(--muted); font-family: "SFMono-Regular", Consolas, monospace; }
+  .card-title { font-size: 1.9rem; font-weight: 660; letter-spacing: -.02em; margin: 4px 0 8px; line-height: 1.1; }
+  .grouplink { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 12px; min-height: 46px; font-size: .86rem; margin: 6px 0 14px; }
+  .grouplink .v { flex: 1; }
+  .grouplink .v b { font-weight: 640; }
+  .grouplink .v span { color: var(--muted); }
+  .player { border: 1.5px solid #4f554e; padding: 16px 18px; border-radius: 12px; }
+  .seek { margin: 14px 0 8px; height: 5px; background: #c7cac2; position: relative; border-radius: 6px; }
+  .seek::before { content: ""; display: block; width: 28%; height: 100%; background: var(--ink); border-radius: inherit; }
+  .seek::after { content: ""; position: absolute; left: 28%; top: 50%; transform: translate(-50%, -50%); width: 12px; height: 12px; border-radius: 50%; background: var(--ink); }
+  .times { display: flex; justify-content: space-between; font-size: .8rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .transport { display: flex; align-items: center; justify-content: center; gap: 22px; margin-top: 6px; font-size: .82rem; font-weight: 640; }
+  .playbtn { width: 48px; height: 48px; border-radius: 50%; background: var(--ink); color: #fff; display: inline-grid; place-content: center; font-size: .9rem; }
+  .tabs { display: flex; gap: 22px; margin-top: 20px; border-bottom: 1px solid var(--rule); font-size: .95rem; }
+  .tabs span { padding: 9px 0 10px; border-bottom: 3px solid transparent; }
+  .tabs span.on { border-bottom-color: var(--ink); font-weight: 680; }
+  .quote { display: grid; grid-template-columns: 54px 1fr; gap: 12px; padding: 12px 4px; border-bottom: 1px solid #c6cbc1; font-size: .92rem; line-height: 1.5; }
+  .quote .stamp { font-size: .78rem; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; font-variant-numeric: tabular-nums; }
+  .hintbox { border: 1px dashed var(--frame); border-radius: 8px; padding: 20px; color: var(--muted); font-size: .86rem; text-align: center; margin: 30px 20px; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="page-head">
+  <small>Szuflada spotkań · makiety funkcji · plan z 24 grudnia 2026</small>
+  <h1>Grupy i podgrupy</h1>
+  <p>Drzewko w liście: główny zbiór (np. <b>CRE Tech</b>) i pod nim grupy tematów
+  (np. <b>Development</b>, <b>Marketing</b>). Jeden wpis — spotkanie albo rozmowa — należy do jednej grupy
+  (albo do „Bez grupy”). Grupowanie to tylko metadane: pliki na Dysku, nazwy i nagrania zostają nietknięte.
+  Makiety pokazują telefon (Moto) i czytnik (BOOX); wygląd korzysta z tych samych
+  tokenów co reszta aplikacji (DESIGN-SYSTEM.md: #1C201D, #535953, #FAFBF7 / #FFFEFA / #F7F8F4,
+  #BABEB6, #EAEDE5, akcent #963D26).</p>
+  <p class="tokens">Wszystkie nazwy i liczby w makietach są przykładowe, ale spójne między ekranami.
+  Strzałki ▸ / ▾ są kształtem (nie kolorem), więc czytają się też na E Ink.</p>
+</header>
+
+<!-- 1 · Telefon: Lista i Grupy -->
+<figure>
+  <figcaption><strong>1 · Telefon — lista „Wszystko” i widok „Grupy”</strong>
+    <span>W rzędzie z przyciskiem „Data” doszedł przełącznik <b>Lista | Grupy</b> (widoczny, gdy są grupy).
+    Domyślnie Lista — dotychczasowe zachowanie bez zmian. Widok Grupy to drzewko w tej samej liście;
+    na makiecie rozwinięta jest <b>Allegro</b> (podgrupy Development i Marketing), a CRE Tech i Lina Sokol są zwinięte.
+    Wpis przypisujesz dotknięciem karty (wiersz „Grupa:”, rys. 3) albo przytrzymaniem wiersza na liście (rys. 4).</span></figcaption>
+  <div class="pair">
+
+    <!-- 1a: lista -->
+    <section class="phone" aria-label="Telefon: lista spotkań">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div class="appbar"><span class="ttl">Szuflada</span>
+        <span class="icons"><i>⟳</i><i>✆</i><i>✎</i><i>🗑</i><i>⚙</i><i>⋮</i></span></div>
+      <div class="fbar">
+        <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+        <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+        <div class="rowline">
+          <span class="btn">▦ Data</span>
+          <span class="seg inline"><span class="on">Lista</span><span>Grupy</span></span>
+        </div>
+      </div>
+      <div class="divider"></div>
+
+      <div class="mrow">
+        <div class="mside">∿</div>
+        <div class="mmain">
+          <div class="mtop"><span class="mtitle">Spotkanie · 22:58</span><span class="marr">›</span></div>
+          <div class="mmeta">23 grudnia 2026 · 22:58–23:09 · 10:19</div>
+          <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">Wznów od 04:12</span></div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="mrow">
+        <div class="mside">✆</div>
+        <div class="mmain">
+          <div class="mtop"><span class="mtitle">Rozmowa · 09:12</span><span class="marr">›</span></div>
+          <div class="mmeta">23 grudnia 2026 · 09:12–09:31 · 19:04</div>
+          <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip warn">Nadaj nazwę</span></div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="mrow">
+        <div class="mside">∿</div>
+        <div class="mmain">
+          <div class="mtop"><span class="mtitle">Bez tematu</span><span class="marr">›</span></div>
+          <div class="mmeta">22 grudnia 2026 · 16:40–16:52 · 12:00</div>
+          <div class="chips"><span class="chip warn">Na tym urządzeniu · oczekuje na wysłanie</span><span class="chip warn">Nadaj nazwę</span></div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="mrow">
+        <div class="mside">∿</div>
+        <div class="mmain">
+          <div class="mtop"><span class="mtitle">CRE Tech — sync raportów Q1</span><span class="marr">›</span></div>
+          <div class="mmeta">22 grudnia 2026 · 11:05–12:02 · 56:48</div>
+          <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">PDF</span></div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="bottombar">
+        <div class="rowline" style="gap:10px">
+          <span class="recbtn" style="flex:1"><i></i>Nagraj spotkanie</span>
+          <span class="recbtn ghost" style="flex:0 0 auto;padding:0 14px">✆ Rozmowa</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1b: drzewko -->
+    <section class="phone" aria-label="Telefon: widok Grupy">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div class="appbar"><span class="ttl">Szuflada</span>
+        <span class="icons"><i>⟳</i><i>✆</i><i>✎</i><i>🗑</i><i>⚙</i><i>⋮</i></span></div>
+      <div class="fbar">
+        <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+        <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+        <div class="rowline">
+          <span class="btn">▦ Data</span>
+          <span class="seg inline"><span>Lista</span><span class="on">Grupy</span></span>
+        </div>
+      </div>
+      <div class="divider"></div>
+
+      <div class="grp-head"><b>GRUPY</b><span class="link">Zarządzaj</span></div>
+
+      <!-- Bez grupy: wirtualna, na górze, rozwinięta; 3 wpisy -->
+      <div class="tree" style="padding-bottom:0">
+        <div class="tnode"><span class="tw">▾</span><span class="tname" style="color:var(--muted)">Bez grupy</span><span class="tcount">3</span></div>
+      </div>
+      <div class="gsub" style="border:0;border-left:2px solid var(--rule);border-radius:0;margin-left:22px;padding:0 0 0 8px">
+        <div class="gitems">
+          <div class="mrow">
+            <div class="mside">∿</div>
+            <div class="mmain">
+              <div class="mtop"><span class="mtitle">Spotkanie · 22:58</span><span class="marr">›</span></div>
+              <div class="mmeta">23 grudnia 2026 · 22:58–23:09 · 10:19</div>
+              <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">Wznów od 04:12</span></div>
+            </div>
+          </div>
+          <div class="mrow">
+            <div class="mside">✆</div>
+            <div class="mmain">
+              <div class="mtop"><span class="mtitle">Rozmowa · 09:12</span><span class="marr">›</span></div>
+              <div class="mmeta">23 grudnia 2026 · 09:12–09:31 · 19:04</div>
+              <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip warn">Nadaj nazwę</span></div>
+            </div>
+          </div>
+          <div class="mrow">
+            <div class="mside">∿</div>
+            <div class="mmain">
+              <div class="mtop"><span class="mtitle">Bez tematu</span><span class="marr">›</span></div>
+              <div class="mmeta">22 grudnia 2026 · 16:40–16:52 · 12:00</div>
+              <div class="chips"><span class="chip warn">Na tym urządzeniu · oczekuje na wysłanie</span><span class="chip warn">Nadaj nazwę</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CRE Tech: zwinięta -->
+      <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">CRE Tech</span><span class="tcount">12</span></div></div>
+
+      <!-- Allegro: rozwinięta -->
+      <div class="tree" style="padding-bottom:0"><div class="tnode g1 open"><span class="tw">▾</span><span class="tname">Allegro</span><span class="tcount">8</span></div></div>
+      <div class="gsub">
+        <div class="tnode"><span class="tw">▸</span><span class="tname">Development</span><span class="tcount">5</span></div>
+        <div class="tnode"><span class="tw">▾</span><span class="tname">Marketing</span><span class="tcount">3</span></div>
+        <div class="inner">
+          <div class="gitems">
+            <div class="mrow">
+              <div class="mside">∿</div>
+              <div class="mmain">
+                <div class="mtop"><span class="mtitle">Allegro — kampania Q1, ustalenia</span><span class="marr">›</span></div>
+                <div class="mmeta">19 grudnia 2026 · 13:00–13:42 · 42:10</div>
+                <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span></div>
+              </div>
+            </div>
+            <div class="mrow">
+              <div class="mside">✆</div>
+              <div class="mmain">
+                <div class="mtop"><span class="mtitle">Allegro — budżet reklamowy</span><span class="marr">›</span></div>
+                <div class="mmeta">18 grudnia 2026 · 15:20–15:34 · 14:02</div>
+                <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">PDF</span></div>
+              </div>
+            </div>
+            <div class="mrow">
+              <div class="mside">∿</div>
+              <div class="mmain">
+                <div class="mtop"><span class="mtitle">Allegro — raport tygodniowy</span><span class="marr">›</span></div>
+                <div class="mmeta">15 grudnia 2026 · 09:30–09:48 · 18:20</div>
+                <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Brak TXT</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">Lina Sokol</span><span class="tcount">4</span></div></div>
+      <div class="divider" style="margin-top:10px"></div>
+      <div class="bottombar">
+        <div class="rowline" style="gap:10px">
+          <span class="recbtn" style="flex:1"><i></i>Nagraj spotkanie</span>
+          <span class="recbtn ghost" style="flex:0 0 auto;padding:0 14px">✆ Rozmowa</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</figure>
+
+<!-- 2 · Telefon: filtr w widoku Grupy + pusta podgrupa -->
+<figure>
+  <figcaption><strong>2 · Telefon — wyszukiwanie w widoku „Grupy” i pusta podgrupa</strong>
+    <span>Ten sam filtr tekstowy i zakres dat co dziś, ale liczony na całą bibliotekę: drzewko
+    auto-rozwija gałęzie z trafieniem, liczniki pokazują trafienia, a nad listą stoi jawne
+    „Wyniki z całej biblioteki” z „Wyczyść filtr”. Po wyczyszczeniu wraca zapamiętany stan rozwinięcia.</span></figcaption>
+  <div class="pair">
+    <section class="phone" aria-label="Telefon: widok Grupy z filtrem">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div class="appbar"><span class="ttl">Szuflada</span>
+        <span class="icons"><i>⟳</i><i>✆</i><i>✎</i><i>🗑</i><i>⚙</i><i>⋮</i></span></div>
+      <div class="fbar">
+        <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+        <div class="field" style="border:2px solid var(--ink);padding:8px 11px">⌕ <b style="color:var(--ink)">allegro</b></div>
+        <div class="rowline">
+          <span class="btn">▦ Data</span>
+          <span class="seg inline"><span>Lista</span><span class="on">Grupy</span></span>
+        </div>
+      </div>
+      <div class="banner">
+        <span><b>Wyniki z całej biblioteki</b> · 3 wpisy</span>
+        <span class="link">Wyczyść filtr</span>
+      </div>
+      <div class="divider" style="margin-top:8px"></div>
+
+      <div class="tree" style="padding-bottom:0"><div class="tnode g1 open"><span class="tw">▾</span><span class="tname">Allegro</span><span class="tcount">3</span></div></div>
+      <div class="gsub">
+        <div class="tnode"><span class="tw">▾</span><span class="tname">Development</span><span class="tcount">1</span></div>
+        <div class="inner">
+          <div class="gitems">
+            <div class="mrow">
+              <div class="mside">∿</div>
+              <div class="mmain">
+                <div class="mtop"><span class="mtitle">Allegro — panel partnera, testy</span><span class="marr">›</span></div>
+                <div class="mmeta">12 grudnia 2026 · 10:00–10:25 · 25:00</div>
+                <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="tnode"><span class="tw">▾</span><span class="tname">Marketing</span><span class="tcount">2</span></div>
+        <div class="inner">
+          <div class="gitems">
+            <div class="mrow">
+              <div class="mside">∿</div>
+              <div class="mmain">
+                <div class="mtop"><span class="mtitle">Allegro — kampania Q1, ustalenia</span><span class="marr">›</span></div>
+                <div class="mmeta">19 grudnia 2026 · 13:00–13:42 · 42:10</div>
+                <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span></div>
+              </div>
+            </div>
+            <div class="mrow">
+              <div class="mside">✆</div>
+              <div class="mmain">
+                <div class="mtop"><span class="mtitle">Allegro — budżet reklamowy</span><span class="marr">›</span></div>
+                <div class="mmeta">18 grudnia 2026 · 15:20–15:34 · 14:02</div>
+                <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">PDF</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="bottombar">
+        <div class="rowline" style="gap:10px">
+          <span class="recbtn" style="flex:1"><i></i>Nagraj spotkanie</span>
+          <span class="recbtn ghost" style="flex:0 0 auto;padding:0 14px">✆ Rozmowa</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- pusta podgrupa -->
+    <section class="phone" aria-label="Telefon: pusta podgrupa">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div class="appbar"><span class="ttl">Szuflada</span>
+        <span class="icons"><i>⟳</i><i>✆</i><i>✎</i><i>🗑</i><i>⚙</i><i>⋮</i></span></div>
+      <div class="fbar">
+        <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+        <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+        <div class="rowline">
+          <span class="btn">▦ Data</span>
+          <span class="seg inline"><span>Lista</span><span class="on">Grupy</span></span>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="grp-head"><b>GRUPY</b><span class="link">Zarządzaj</span></div>
+      <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">CRE Tech</span><span class="tcount">12</span></div></div>
+      <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">Allegro</span><span class="tcount">8</span></div></div>
+      <div class="tree" style="padding-bottom:0"><div class="tnode g1 open"><span class="tw">▾</span><span class="tname">Lina Sokol</span><span class="tcount">3</span></div></div>
+      <div class="gsub">
+        <div class="tnode"><span class="tw">▾</span><span class="tname">Prezenty</span><span class="tcount">0</span></div>
+        <div class="inner">
+          <div style="padding:10px 8px;color:var(--muted);font-size:.84rem;line-height:1.45">
+            Brak wpisów w tej podgrupie.<br><span class="link" style="font-size:.82rem">Przenieś tu wpisy</span>
+          </div>
+        </div>
+        <div class="tnode"><span class="tw">▸</span><span class="tname">Rodzina</span><span class="tcount">3</span></div>
+      </div>
+      <div class="hint">Podgrupy Lina Sokol: Prezenty (pusta — tak wygląda nowa podgrupa przed przeniesieniem wpisów) i Rodzina.</div>
+      <div class="divider"></div>
+      <div class="bottombar">
+        <div class="rowline" style="gap:10px">
+          <span class="recbtn" style="flex:1"><i></i>Nagraj spotkanie</span>
+          <span class="recbtn ghost" style="flex:0 0 auto;padding:0 14px">✆ Rozmowa</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</figure>
+
+<!-- 3 · Karta spotkania: wiersz Grupa + arkusz -->
+<figure>
+  <figcaption><strong>3 · Przypisanie: karta spotkania → arkusz „Przenieś do…”</strong>
+    <span>Na karcie, pod tematem, jest wiersz <b>Grupa:</b> („Bez grupy · Dodaj ›” albo „CRE Tech › Development”).
+    Dotknięcie otwiera arkusz: najpierw grupa, potem podgrupa („Bez podgrupy” = zostaw w grupie).
+    „Nowa grupa…” / „Nowa podgrupa…” działa od razu w arkuszu i od razu przypisuje.</span></figcaption>
+  <div class="pair">
+
+    <!-- karta spotkania (fragment) -->
+    <section class="phone" aria-label="Telefon: karta spotkania — wiersz Grupa">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div class="appbar"><span class="icons"><i>‹</i></span><span class="ttl" style="font-size:1.05rem;font-weight:600">Spotkanie · 22:58</span><span class="icons"><i>⋮</i></span></div>
+      <div style="padding:14px 18px 6px">
+        <div class="mmeta" style="margin:0 0 4px">23 grudnia 2026 · 22:58–23:09 · 10:19</div>
+        <div style="font-size:1.5rem;font-weight:660;letter-spacing:-.02em;line-height:1.12">Spotkanie · 22:58 <span style="color:var(--muted);font-size:1rem">✎</span></div>
+      </div>
+      <div style="padding:6px 18px 2px">
+        <div class="grouplink">
+          <span class="v"><span>Grupa: </span><b>Bez grupy</b></span>
+          <span class="link">Dodaj ›</span>
+        </div>
+      </div>
+      <div style="padding:4px 18px 16px">
+        <div class="player">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:.86rem"><b>Odtwarzanie</b><span class="chip">Z dysku</span></div>
+          <div class="seek"></div>
+          <div class="times"><span>04:12</span><span>10:19</span></div>
+          <div class="transport"><span>−15 s</span><span class="playbtn">▶</span><span>+15 s</span></div>
+        </div>
+      </div>
+      <div class="tabs" style="margin:0 18px"><span class="on">Podsumowanie</span><span>Transkrypt</span><span>Notatka PDF</span></div>
+      <div style="padding:2px 18px 12px">
+        <div class="quote"><span class="stamp">00:41</span><span>…uzgodniliśmy, że w czwartek wysyłam poprawki do umowy i zamykamy temat…</span></div>
+        <div class="quote"><span class="stamp">02:10</span><span>…klient chce fakturę na dwie części, jedna w grudniu, druga po nowym roku…</span></div>
+      </div>
+    </section>
+
+    <!-- arkusz krok 1 -->
+    <section class="phone" aria-label="Telefon: arkusz Przenieś do — krok 1">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div class="appbar" style="opacity:.35"><span class="ttl">Szuflada</span>
+        <span class="icons"><i>⟳</i><i>✆</i><i>✎</i><i>🗑</i><i>⚙</i><i>⋮</i></span></div>
+      <div style="height:96px;opacity:.35;padding:12px 14px" class="fbar">
+        <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+        <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+      </div>
+      <div class="sheet" style="margin-top:120px">
+        <div class="grab"></div>
+        <h4>Przenieś do…</h4>
+        <div class="sub">Teraz: Bez grupy</div>
+        <div class="opt"><span class="checkbox on" style="border-radius:50%">●</span><span class="nm">Bez grupy<div class="ds">Zdejmij z grupy</div></span></div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">CRE Tech</span><span class="cnt">12</span></div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">Allegro</span><span class="cnt">8</span></div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">Lina Sokol</span><span class="cnt">4</span></div>
+        <div class="opt" style="border-top:1px solid var(--rule)"><span class="tw" style="width:20px;font-size:1rem">＋</span><span class="nm" style="font-weight:600">Nowa grupa…</span></div>
+        <div style="height:8px"></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="pair" style="margin-top:20px">
+    <!-- arkusz krok 1 z polem nowej grupy -->
+    <section class="phone" aria-label="Telefon: arkusz Przenieś do — nowa grupa">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div style="height:330px;opacity:.35" class="fbar">
+        <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+        <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+        <div class="rowline"><span class="btn">▦ Data</span></div>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <h4>Przenieś do…</h4>
+        <div class="sub">Teraz: Bez grupy</div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">Bez grupy</span></div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">CRE Tech</span><span class="cnt">12</span></div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">Allegro</span><span class="cnt">8</span></div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">Lina Sokol</span><span class="cnt">4</span></div>
+        <div class="newrow">
+          <span class="inp focus">Allegro<div class="help">Grupa „Allegro” już istnieje.</div></span>
+          <span class="btn fill">Utwórz</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- arkusz krok 2 -->
+    <section class="phone" aria-label="Telefon: arkusz Przenieś do — krok 2 podgrupa">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div style="height:250px;opacity:.35" class="fbar">
+        <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+        <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+        <div class="rowline"><span class="btn">▦ Data</span></div>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <h4><span style="color:var(--muted);font-weight:400">‹ </span>CRE Tech</h4>
+        <div class="sub">Wybierz podgrupę albo zostaw w grupie.</div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">Bez podgrupy<div class="ds">Zostaw w grupie CRE Tech</div></span></div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">Development</span><span class="cnt">5</span></div>
+        <div class="opt"><span class="checkbox" style="border-radius:50%"></span><span class="nm">Marketing</span><span class="cnt">3</span></div>
+        <div class="opt"><span class="tw" style="width:20px;font-size:1rem">＋</span><span class="nm" style="font-weight:600">Nowa podgrupa…</span></div>
+        <div style="height:8px"></div>
+      </div>
+    </section>
+  </div>
+</figure>
+
+<!-- 4 · Zaznaczanie i przenoszenie wielu -->
+<figure>
+  <figcaption><strong>4 · Telefon — zaznaczanie wielu wpisów (przytrzymanie wiersza)</strong>
+    <span>Tryb zaznaczania działa w obu widokach (Lista i Grupy). Górny pasek: „Zaznaczono N” + „Anuluj”;
+    dolny: „Przenieś zaznaczone (N)” otwiera ten sam arkusz „Przenieś do…”. Po przeniesieniu komunikat
+    z „Cofnij”.</span></figcaption>
+  <div class="pair">
+    <section class="phone" aria-label="Telefon: tryb zaznaczania">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div class="appbar"><span class="ttl" style="font-size:1.1rem;font-weight:640">Zaznaczono 2</span><span class="link" style="font-size:.86rem">Anuluj</span></div>
+      <div class="fbar" style="opacity:.4">
+        <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+        <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+      </div>
+      <div class="divider"></div>
+      <div class="mrow">
+        <div class="mside"><span class="checkbox">✓</span></div>
+        <div class="mmain">
+          <div class="mtop"><span class="mtitle">Spotkanie · 22:58</span></div>
+          <div class="mmeta">23 grudnia 2026 · 22:58–23:09 · 10:19</div>
+          <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span></div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="mrow">
+        <div class="mside"><span class="checkbox">✓</span></div>
+        <div class="mmain">
+          <div class="mtop"><span class="mtitle">Rozmowa · 09:12</span></div>
+          <div class="mmeta">23 grudnia 2026 · 09:12–09:31 · 19:04</div>
+          <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span></div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="mrow">
+        <div class="mside"><span class="checkbox"></span></div>
+        <div class="mmain">
+          <div class="mtop"><span class="mtitle">CRE Tech — sync raportów Q1</span></div>
+          <div class="mmeta">22 grudnia 2026 · 11:05–12:02 · 56:48</div>
+          <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span></div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="mrow">
+        <div class="mside"><span class="checkbox"></span></div>
+        <div class="mmain">
+          <div class="mtop"><span class="mtitle">Bez tematu</span></div>
+          <div class="mmeta">22 grudnia 2026 · 16:40–16:52 · 12:00</div>
+          <div class="chips"><span class="chip warn">Nadaj nazwę</span></div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="bottombar">
+        <div class="rowline" style="gap:10px">
+          <span class="btn" style="flex:0 0 auto">Zaznacz wszystko</span>
+          <span class="btn fill" style="flex:1">Przenieś zaznaczone (2)</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- wynik: snackbar z Cofnij -->
+    <section class="phone" aria-label="Telefon: po przeniesieniu — Cofnij">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div class="appbar"><span class="ttl">Szuflada</span>
+        <span class="icons"><i>⟳</i><i>✆</i><i>✎</i><i>🗑</i><i>⚙</i><i>⋮</i></span></div>
+      <div class="fbar">
+        <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+        <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+        <div class="rowline">
+          <span class="btn">▦ Data</span>
+          <span class="seg inline"><span>Lista</span><span class="on">Grupy</span></span>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="snack"><span>Przeniesiono do: <b>CRE Tech › Development</b></span><u>Cofnij</u></div>
+      <div class="grp-head"><b>GRUPY</b><span class="link">Zarządzaj</span></div>
+      <div class="tree" style="padding-bottom:0"><div class="tnode"><span class="tw">▾</span><span class="tname" style="color:var(--muted)">Bez grupy</span><span class="tcount">1</span></div></div>
+      <div class="gsub" style="border:0;border-left:2px solid var(--rule);border-radius:0;margin-left:22px;padding:0 0 0 8px">
+        <div class="gitems">
+          <div class="mrow">
+            <div class="mside">∿</div>
+            <div class="mmain">
+              <div class="mtop"><span class="mtitle">Bez tematu</span><span class="marr">›</span></div>
+              <div class="mmeta">22 grudnia 2026 · 16:40–16:52 · 12:00</div>
+              <div class="chips"><span class="chip warn">Na tym urządzeniu · oczekuje na wysłanie</span><span class="chip warn">Nadaj nazwę</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="tree" style="padding-bottom:0"><div class="tnode g1 open"><span class="tw">▾</span><span class="tname">CRE Tech</span><span class="tcount">14</span></div></div>
+      <div class="gsub">
+        <div class="tnode"><span class="tw">▸</span><span class="tname">Development</span><span class="tcount">7</span></div>
+        <div class="tnode"><span class="tw">▸</span><span class="tname">Marketing</span><span class="tcount">3</span></div>
+      </div>
+      <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">Allegro</span><span class="tcount">8</span></div></div>
+      <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">Lina Sokol</span><span class="tcount">4</span></div></div>
+    </section>
+  </div>
+</figure>
+
+<!-- 5 · Zarządzanie grupami -->
+<figure>
+  <figcaption><strong>5 · Telefon — „Zarządzaj grupami” (z Ustawień i z nagłówka GRUPY)</strong>
+    <span>Proste CRUD: nowa grupa, nowa podgrupa, zmiana nazwy, usunięcie. Bez przeciągania —
+    sortowanie alfabetyczne (pl_PL) na obu poziomach. Przycisk „Usuń” pokazuje dialog z liczbą wpisów.</span></figcaption>
+  <div class="pair">
+    <section class="phone" aria-label="Telefon: Zarządzaj grupami">
+      <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+      <div class="appbar"><span class="icons"><i>‹</i></span><span class="ttl" style="font-size:1.1rem;font-weight:640">Zarządzaj grupami</span><span class="icons"><i></i></span></div>
+      <div style="padding:10px 16px 2px"><span class="btn fill" style="width:100%">＋ Nowa grupa</span></div>
+      <div class="divider" style="margin-top:10px"></div>
+      <div class="mgrow" style="border-top:0"><span class="nm">Allegro</span><span class="mgact">Zmień nazwę</span><span class="mgact" style="color:var(--danger)">Usuń</span></div>
+      <div class="mgsub"><span class="nm">Development</span><span class="mgact">Zmień</span><span class="mgact" style="color:var(--danger)">Usuń</span></div>
+      <div class="mgsub"><span class="nm">Marketing</span><span class="mgact">Zmień</span><span class="mgact" style="color:var(--danger)">Usuń</span></div>
+      <div class="mgsub"><span class="link" style="font-size:.8rem">＋ Podgrupa</span><span class="q" style="margin-left:auto">8 wpisów w grupie</span></div>
+      <div class="mgrow"><span class="nm">CRE Tech</span><span class="mgact">Zmień nazwę</span><span class="mgact" style="color:var(--danger)">Usuń</span></div>
+      <div class="mgsub"><span class="nm">Development</span><span class="mgact">Zmień</span><span class="mgact" style="color:var(--danger)">Usuń</span></div>
+      <div class="mgsub"><span class="nm">Marketing</span><span class="mgact">Zmień</span><span class="mgact" style="color:var(--danger)">Usuń</span></div>
+      <div class="mgsub"><span class="link" style="font-size:.8rem">＋ Podgrupa</span><span class="q" style="margin-left:auto">12 wpisów w grupie</span></div>
+      <div class="mgrow"><span class="nm">Lina Sokol</span><span class="mgact">Zmień nazwę</span><span class="mgact" style="color:var(--danger)">Usuń</span></div>
+      <div class="mgsub"><span class="link" style="font-size:.8rem">＋ Podgrupa</span><span class="q" style="margin-left:auto">4 wpisy w grupie</span></div>
+      <div class="hint" style="margin-top:10px">Nazwy unikalne w obrębie jednego poziomu (Development może być pod CRE Tech i pod Allegro).
+      Limit 48 znaków. Wielkość liter nie ma znaczenia przy sprawdzaniu duplikatu.</div>
+    </section>
+
+    <div>
+      <!-- dialog: nowa grupa -->
+      <section class="phone" aria-label="Telefon: dialog Nowa grupa" style="margin-bottom:22px">
+        <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+        <div class="appbar" style="opacity:.35"><span class="icons"><i>‹</i></span><span class="ttl" style="font-size:1.1rem;font-weight:640">Zarządzaj grupami</span></div>
+        <div style="opacity:.3;padding-top:6px">
+          <div class="mgrow" style="border-top:0"><span class="nm">Allegro</span><span class="mgact">Zmień nazwę</span><span class="mgact">Usuń</span></div>
+          <div class="mgrow"><span class="nm">CRE Tech</span><span class="mgact">Zmień nazwę</span><span class="mgact">Usuń</span></div>
+        </div>
+        <div class="dialog-wrap" style="background:rgba(28,32,29,.08)">
+          <div class="dialog">
+            <h4>Nowa grupa</h4>
+            <div class="inp">CRE Tech</div>
+            <div class="help">np. nazwa firmy, klienta albo osoby</div>
+            <div class="acts"><span class="ta">Anuluj</span><span class="ta" style="color:var(--ink)">Utwórz</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- dialog: usuwanie -->
+      <section class="phone" aria-label="Telefon: dialog Usunąć grupę">
+        <div class="phone-top"><span>10:52</span><span>5G&nbsp;&nbsp;82%</span></div>
+        <div class="appbar" style="opacity:.35"><span class="icons"><i>‹</i></span><span class="ttl" style="font-size:1.1rem;font-weight:640">Zarządzaj grupami</span></div>
+        <div style="opacity:.3;padding-top:6px">
+          <div class="mgrow" style="border-top:0"><span class="nm">Allegro</span><span class="mgact">Zmień nazwę</span><span class="mgact">Usuń</span></div>
+          <div class="mgrow"><span class="nm">CRE Tech</span><span class="mgact">Zmień nazwę</span><span class="mgact">Usuń</span></div>
+        </div>
+        <div class="dialog-wrap" style="background:rgba(28,32,29,.08)">
+          <div class="dialog">
+            <h4>Usunąć grupę „CRE Tech”?</h4>
+            <p>W grupie są 2 podgrupy i 12 wpisów. Wpisy wrócą do <b>Bez grupy</b>, a podgrupy znikną.
+            Nagrania i pliki na Dysku zostają nietknięte.</p>
+            <div class="acts"><span class="ta">Anuluj</span><span class="ta" style="color:var(--danger)">Usuń grupę</span></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</figure>
+
+<!-- 6 · BOOX szeroki: drzewko w lewej kolumnie + karta -->
+<figure>
+  <figcaption><strong>6 · BOOX (szeroki ekran) — drzewko w lewej kolumnie, karta spotkania po prawej</strong>
+    <span>Ten sam przełącznik Lista | Grupy i to samo drzewko co na telefonie, tylko w lewej kolumnie
+    (dotyk wiersza grupy = rozwiń/zwiń; dotyk wpisu = karta po prawej). Prawa kolumna to dzisiejsza
+    karta spotkania. Bez trzech kolumn.</span></figcaption>
+
+  <section class="tablet" aria-label="BOOX: drzewko i karta">
+    <div class="tablet-top"><span>BOOX · 10:52</span><span>82%</span></div>
+    <div class="tp-wrap">
+      <div class="tp-left">
+        <div class="appbar" style="border-bottom:1px solid var(--rule)"><span class="ttl">Szuflada</span>
+          <span class="icons"><i>⟳</i><i>✎</i><i>🗑</i><i>⚙</i><i>⋮</i></span></div>
+        <div class="fbar">
+          <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+          <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+          <div class="rowline"><span class="btn">▦ Data</span><span class="seg inline"><span>Lista</span><span class="on">Grupy</span></span></div>
+        </div>
+        <div class="divider"></div>
+        <div class="grp-head"><b>GRUPY</b><span class="link">Zarządzaj</span></div>
+        <div class="tree"><div class="tnode"><span class="tw">▾</span><span class="tname" style="color:var(--muted)">Bez grupy</span><span class="tcount">3</span></div></div>
+        <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">CRE Tech</span><span class="tcount">12</span></div></div>
+        <div class="tree" style="padding-bottom:0"><div class="tnode g1 open"><span class="tw">▾</span><span class="tname">Allegro</span><span class="tcount">8</span></div></div>
+        <div class="gsub">
+          <div class="tnode"><span class="tw">▸</span><span class="tname">Development</span><span class="tcount">5</span></div>
+          <div class="tnode"><span class="tw">▾</span><span class="tname">Marketing</span><span class="tcount">3</span></div>
+          <div class="inner">
+            <div class="gitems">
+              <div class="mrow" style="background:var(--hi);border-top:1px solid var(--hi)">
+                <div class="mside">∿</div>
+                <div class="mmain">
+                  <div class="mtop"><span class="mtitle">Allegro — kampania Q1, ustalenia</span><span class="marr">›</span></div>
+                  <div class="mmeta">19 grudnia 2026 · 13:00–13:42 · 42:10</div>
+                  <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span></div>
+                </div>
+              </div>
+              <div class="mrow">
+                <div class="mside">✆</div>
+                <div class="mmain">
+                  <div class="mtop"><span class="mtitle">Allegro — budżet reklamowy</span><span class="marr">›</span></div>
+                  <div class="mmeta">18 grudnia 2026 · 15:20–15:34 · 14:02</div>
+                  <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">PDF</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">Lina Sokol</span><span class="tcount">4</span></div></div>
+      </div>
+      <div class="tp-right">
+        <div class="card-date">19 grudnia 2026 · 13:00–13:42 · 42:10</div>
+        <div class="card-title">Allegro — kampania Q1, ustalenia</div>
+        <div class="grouplink">
+          <span class="v"><span>Grupa: </span><b>Allegro › Marketing</b></span>
+          <span class="link">Zmień ›</span>
+        </div>
+        <div class="player">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:.86rem"><b>Odtwarzanie</b><span class="chip">Z dysku</span></div>
+          <div class="seek"></div>
+          <div class="times"><span>11:48</span><span>42:10</span></div>
+          <div class="transport"><span>−15 s</span><span class="playbtn">▶</span><span>+15 s</span></div>
+        </div>
+        <div class="tabs"><span class="on">Podsumowanie</span><span>Transkrypt</span><span>Notatka PDF</span></div>
+        <div>
+          <div class="quote"><span class="stamp">00:36</span><span>…umawiamy się, że kreacja idzie w dwóch wariantach, a decyzję podejmujemy w piątek…</span></div>
+          <div class="quote"><span class="stamp">04:12</span><span>…budżet na styczeń zostaje bez zmian, tylko przesuwamy część na performance…</span></div>
+          <div class="quote"><span class="stamp">17:50</span><span>…raportowanie co tydzień w poniedziałek, jedna strona, bez slajdów…</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</figure>
+
+<!-- 7 · BOOX: widok Lista + wąskie okno -->
+<figure>
+  <figcaption><strong>7 · BOOX — widok „Lista” (płaska lista) i wąskie okno</strong>
+    <span>Na szerokim ekranie „Lista” to dzisiejsza płaska lista w lewej kolumnie i karta po prawej —
+    zero zmian w karcie. Poniżej: jak wygląda BOOX w wąskim oknie (split screen, duża czcionka,
+    mniej niż 840 dp) — wtedy działa układ telefonu z przełącznikiem Lista | Grupy i jedną kolumną.</span></figcaption>
+
+  <section class="tablet" aria-label="BOOX: widok Lista z kartą">
+    <div class="tablet-top"><span>BOOX · 10:52</span><span>82%</span></div>
+    <div class="tp-wrap">
+      <div class="tp-left">
+        <div class="appbar" style="border-bottom:1px solid var(--rule)"><span class="ttl">Szuflada</span>
+          <span class="icons"><i>⟳</i><i>✎</i><i>🗑</i><i>⚙</i><i>⋮</i></span></div>
+        <div class="fbar">
+          <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+          <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+          <div class="rowline"><span class="btn">▦ Data</span><span class="seg inline"><span class="on">Lista</span><span>Grupy</span></span></div>
+        </div>
+        <div class="divider"></div>
+        <div class="mrow" style="background:var(--hi);border-top:1px solid var(--hi)">
+          <div class="mside">∿</div>
+          <div class="mmain">
+            <div class="mtop"><span class="mtitle">Spotkanie · 22:58</span><span class="marr">›</span></div>
+            <div class="mmeta">23 grudnia 2026 · 22:58–23:09 · 10:19</div>
+            <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">Wznów od 04:12</span></div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="mrow">
+          <div class="mside">✆</div>
+          <div class="mmain">
+            <div class="mtop"><span class="mtitle">Rozmowa · 09:12</span><span class="marr">›</span></div>
+            <div class="mmeta">23 grudnia 2026 · 09:12–09:31 · 19:04</div>
+            <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip warn">Nadaj nazwę</span></div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="mrow">
+          <div class="mside">∿</div>
+          <div class="mmain">
+            <div class="mtop"><span class="mtitle">Bez tematu</span><span class="marr">›</span></div>
+            <div class="mmeta">22 grudnia 2026 · 16:40–16:52 · 12:00</div>
+            <div class="chips"><span class="chip warn">Na tym urządzeniu · oczekuje na wysłanie</span><span class="chip warn">Nadaj nazwę</span></div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="mrow">
+          <div class="mside">∿</div>
+          <div class="mmain">
+            <div class="mtop"><span class="mtitle">CRE Tech — sync raportów Q1</span><span class="marr">›</span></div>
+            <div class="mmeta">22 grudnia 2026 · 11:05–12:02 · 56:48</div>
+            <div class="chips"><span class="chip ok">Na Dysku</span><span class="chip">Transkrypt</span><span class="chip">PDF</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="tp-right">
+        <div class="card-date">23 grudnia 2026 · 22:58–23:09 · 10:19</div>
+        <div class="card-title">Spotkanie · 22:58</div>
+        <div class="grouplink">
+          <span class="v"><span>Grupa: </span><b>Bez grupy</b></span>
+          <span class="link">Dodaj ›</span>
+        </div>
+        <div class="player">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:.86rem"><b>Odtwarzanie</b><span class="chip">Z dysku</span></div>
+          <div class="seek"></div>
+          <div class="times"><span>04:12</span><span>10:19</span></div>
+          <div class="transport"><span>−15 s</span><span class="playbtn">▶</span><span>+15 s</span></div>
+        </div>
+        <div class="tabs"><span class="on">Podsumowanie</span><span>Transkrypt</span><span>Notatka PDF</span></div>
+        <div>
+          <div class="quote"><span class="stamp">00:41</span><span>…uzgodniliśmy, że w czwartek wysyłam poprawki do umowy i zamykamy temat…</span></div>
+          <div class="quote"><span class="stamp">02:10</span><span>…klient chce fakturę na dwie części, jedna w grudniu, druga po nowym roku…</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="phone" style="max-width:420px" aria-label="BOOX w wąskim oknie — układ telefonu">
+    <div class="phone-top"><span>BOOX · okno wąskie (split screen)</span><span>82%</span></div>
+    <div class="appbar"><span class="ttl">Szuflada</span>
+      <span class="icons"><i>⟳</i><i>✎</i><i>🗑</i><i>⚙</i><i>⋮</i></span></div>
+    <div class="fbar">
+      <div class="seg"><span class="on">Treść</span><span>Temat</span></div>
+      <div class="field">⌕ <b>Szukaj w treści transkryptów</b></div>
+      <div class="rowline"><span class="btn">▦ Data</span><span class="seg inline"><span>Lista</span><span class="on">Grupy</span></span></div>
+    </div>
+    <div class="divider"></div>
+    <div class="grp-head"><b>GRUPY</b><span class="link">Zarządzaj</span></div>
+    <div class="tree"><div class="tnode"><span class="tw">▾</span><span class="tname" style="color:var(--muted)">Bez grupy</span><span class="tcount">3</span></div></div>
+    <div class="tree" style="padding-bottom:0"><div class="tnode g1 open"><span class="tw">▾</span><span class="tname">Allegro</span><span class="tcount">8</span></div></div>
+    <div class="gsub">
+      <div class="tnode"><span class="tw">▸</span><span class="tname">Development</span><span class="tcount">5</span></div>
+      <div class="tnode"><span class="tw">▸</span><span class="tname">Marketing</span><span class="tcount">3</span></div>
+    </div>
+    <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">CRE Tech</span><span class="tcount">12</span></div></div>
+    <div class="tree"><div class="tnode g1"><span class="tw">▸</span><span class="tname">Lina Sokol</span><span class="tcount">4</span></div></div>
+    <div class="divider" style="margin-top:8px"></div>
+    <div class="bottombar"><span class="recbtn"><i></i>Nagraj spotkanie</span></div>
+  </section>
+</figure>
+
+<!-- 8 · specyfikacja -->
+<figure>
+  <figcaption><strong>8 · Notatki wdrożeniowe do makiet</strong><span>(pełne reguły w docs/PLAN-GROUPING.md)</span></figcaption>
+  <div style="background:#f7f8f4;border:1px solid var(--rule);border-radius:10px;padding:18px 20px;font-size:.88rem;line-height:1.55;max-width:900px">
+    <p><b>Przełącznik Lista | Grupy jest widoczny zawsze</b> — inaczej nie dałoby się wejść w Grupy i utworzyć pierwszej grupy. Po utworzeniu pierwszej grupy widok przechodzi na Grupy (jednorazowo). Bez grup widok Grupy pokazuje kartę „Pogrupuj spotkania” + „Nowa grupa”.</p>
+    <p><b>Wiersz grupy (poziom 1):</b> min. 48 dp, tło #EAEDE5, obwódka 1 dp #BABEB6, promień 8 dp, nazwa 18 sp / 600, licznik 13 sp monospace, strzałka ▸/▾ 12 sp. <b>Podgrupa:</b> wcięcie wewnątrz ramki grupy, nazwa 16 sp / 500, min. 44 dp, licznik 13 sp, linia 2 dp #BABEB6 przed wpisami podgrupy.</p>
+    <p><b>Liczniki:</b> grupa = wpisy bezpośrednie + suma podgrup; podgrupa = jej wpisy. <b>Kolejność:</b> alfabetycznie (pl_PL), na 2. poziomie po podgrupach wpisy bezpośrednie od najnowszych.</p>
+    <p><b>Bez grupy:</b> wirtualna (bez rekordu), przypięta na górze, gdy niepusta, domyślnie rozwinięta — tam ląduje świeże nagranie i import.</p>
+    <p><b>Dotyk:</b> cały wiersz = rozwiń/zwiń; długie przytrzymanie wpisu = tryb zaznaczania. <b>TalkBack:</b> „CRE Tech, grupa, 12 wpisów, zwinięta”. <b>E Ink:</b> bez animacji, cieni, przezroczystości i ripple; zmiana stanu tylko natychmiastowa.</p>
+    <p><b>Karta spotkania:</b> wiersz „Grupa: …” pod tytułem, 48 dp, ten sam na telefonie i BOOX; na BOOX „Zmień ›”.</p>
+  </div>
+</figure>
+
+</main>
+</body>
+</html>
