@@ -47,6 +47,16 @@ object AppLock {
      */
     fun canAuthenticate(context: Context): Boolean = runCatching {
         val manager = context.getSystemService(BiometricManager::class.java)
-        manager != null && manager.canAuthenticate(ALLOWED) == BiometricManager.BIOMETRIC_SUCCESS
-    }.getOrDefault(false)
+        val code = manager?.canAuthenticate(ALLOWED) ?: -999
+        if (code != BiometricManager.BIOMETRIC_SUCCESS) {
+            // Diagnostyka: kod z BiometricManager (np. 11 = brak biometrii i blokady ekranu).
+            pl.teczar.szuflada.rec.RecLog.event("applock.can code=$code")
+        }
+        code == BiometricManager.BIOMETRIC_SUCCESS
+    }.getOrElse { e ->
+        // Brak USE_BIOMETRIC w manifeście dawał tu SecurityException i przełącznik był martwy
+        // (Moto 1.9.24 — złapane na urządzeniu).
+        pl.teczar.szuflada.rec.RecLog.event("applock.can.err ${e.javaClass.simpleName} ${e.message}")
+        false
+    }
 }
